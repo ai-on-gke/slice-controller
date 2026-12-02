@@ -19,6 +19,7 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/cenkalti/backoff/v4"
@@ -71,6 +72,18 @@ const (
 	DetachOperation     OperationType = 1
 	ActivateOperation   OperationType = 2
 	DeactivateOperation OperationType = 3
+	InsertOperation     OperationType = 4
+	DeleteOperation     OperationType = 5
+)
+
+// AcceleratorInterconnect (AIR) lifecycle states. GCE uses the same state names for AIR as for MMIG, so the
+// values (and therefore Slice condition Reasons) are shared; these aliases keep AIR code from referring to MMIG.
+const (
+	AIRStateActivating     = MMIGHealthStatusActivating
+	AIRStateActive         = MMIGHealthStatusActive
+	AIRStateActiveDegraded = MMIGHealthStatusActiveDegraded
+	AIRStateDeactivating   = MMIGHealthStatusDeactivating
+	AIRStateFailed         = MMIGHealthStatusFailed
 )
 
 // GCEAPIFunc is a function that makes a GCE API call and returns a result and an error.
@@ -144,4 +157,12 @@ func GenerateRequestID(uid types.UID, generation int64, resourceName string, opT
 		hash[8:10],
 		hash[10:16],
 	)
+}
+
+// AirInsertResourceName constructs the deterministic resourceName string for AIR Insert request_id generation.
+// It sorts partitionIDs to ensure map/slice ordering differences do not affect idempotency.
+func AirInsertResourceName(topology string, partitionIDs []string) string {
+	parts := append([]string(nil), partitionIDs...)
+	sort.Strings(parts)
+	return fmt.Sprintf("%s|%s", topology, strings.Join(parts, ","))
 }

@@ -22,9 +22,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	slicev1beta1 "slice-controller/api/v1beta1"
+	"slice-controller/internal/util"
 	"slice-controller/internal/webhook/v1beta1"
 
+	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 var _ = Describe("Slice Webhook", func() {
@@ -40,7 +44,7 @@ var _ = Describe("Slice Webhook", func() {
 	BeforeEach(func() {
 		obj = &slicev1beta1.Slice{ObjectMeta: metav1.ObjectMeta{Name: "test-slice"}}
 		oldObj = &slicev1beta1.Slice{ObjectMeta: metav1.ObjectMeta{Name: "test-slice"}}
-		v = &v1beta1.SliceCustomValidator{EnableSliceUpdate: true}
+		v = &v1beta1.SliceCustomValidator{EnableSliceUpdate: true, ControllerUsername: testControllerUsername}
 		Expect(v).NotTo(BeNil(), "Expected validator to be initialized")
 		Expect(oldObj).NotTo(BeNil(), "Expected oldObj to be initialized")
 		Expect(obj).NotTo(BeNil(), "Expected obj to be initialized")
@@ -313,5 +317,262 @@ var _ = Describe("Slice Webhook", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring(`must match the regex [a-z]([-a-z0-9]*[a-z0-9])?`))
 		})
+	})
+
+	Context("when validating AIR backend on Update", func() {
+		It("should enforce immutability of air provisioning-backend annotation and reject partition updates", func() {
+			v.EnableSliceUpdate = true
+			v.SupportSubsliceUpdate = true
+
+			oldSlice := &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "air-slice",
+					Annotations: map[string]string{
+						util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					},
+				},
+				Spec: slicev1beta1.SliceSpec{
+					Type:         slicev1beta1.TypeTpu7x,
+					Topology:     "2x2x2",
+					PartitionIds: []string{"p1"},
+				},
+			}
+
+			// 1. Attempting to change provisioning-backend from air to dynamic-slicing should fail
+			mutatedBackendSlice := oldSlice.DeepCopy()
+			mutatedBackendSlice.Annotations[util.ProvisioningBackendAnnotationKey] = util.ProvisioningBackendDS
+			_, err := v.ValidateUpdate(controllerContext(), oldSlice, mutatedBackendSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("immutable"))
+
+			// 2. Attempting to change partitionIds on an AIR slice should fail
+			mutatedPartitionsSlice := oldSlice.DeepCopy()
+			mutatedPartitionsSlice.Spec.PartitionIds = []string{"p2"}
+			_, err = v.ValidateUpdate(context.Background(), oldSlice, mutatedPartitionsSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("slice partition update is not supported"))
+
+			const (
+				testInterconnectName = "air-slice-hash"
+				testInterconnectZone = "us-east1-b"
+			)
+
+			// 3. Initial stamping of interconnect-name and interconnect-zone should succeed
+			stampedSlice := oldSlice.DeepCopy()
+			stampedSlice.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
+			stampedSlice.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
+			_, err = v.ValidateUpdate(context.Background(), oldSlice, stampedSlice)
+			Expect(err).NotTo(HaveOccurred())
+
+			// 4. Mutating or removing interconnect-name or interconnect-zone once stamped should fail
+			mutatedZoneSlice := stampedSlice.DeepCopy()
+			mutatedZoneSlice.Annotations[util.AIRInterconnectZoneAnnotationKey] = "us-east1-c"
+			_, err = v.ValidateUpdate(context.Background(), stampedSlice, mutatedZoneSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectZoneAnnotationKey + " annotation is immutable"))
+
+			deletedNameSlice := stampedSlice.DeepCopy()
+			delete(deletedNameSlice.Annotations, util.AIRInterconnectNameAnnotationKey)
+			_, err = v.ValidateUpdate(context.Background(), stampedSlice, deletedNameSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectNameAnnotationKey + " annotation is immutable"))
+
+			mutatedNameSlice := stampedSlice.DeepCopy()
+			mutatedNameSlice.Annotations[util.AIRInterconnectNameAnnotationKey] = "different-name"
+			_, err = v.ValidateUpdate(context.Background(), stampedSlice, mutatedNameSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectNameAnnotationKey + " annotation is immutable"))
+
+			nilAnnotationsSlice := stampedSlice.DeepCopy()
+			nilAnnotationsSlice.Annotations = nil
+			_, err = v.ValidateUpdate(controllerContext(), stampedSlice, nilAnnotationsSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+
+			// 5. Stamping AIR backend while simultaneously changing partitionIds should fail
+			unannotatedSlice := oldSlice.DeepCopy()
+			unannotatedSlice.Annotations = nil
+			stampedAndMutatedSlice := oldSlice.DeepCopy()
+			stampedAndMutatedSlice.Spec.PartitionIds = []string{"p2"}
+			_, err = v.ValidateUpdate(controllerContext(), unannotatedSlice, stampedAndMutatedSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("slice partition update is not supported"))
+
+			// 6. Adding provisioning-backend annotation once slice already has a state condition should fail
+			existingDSSlice := unannotatedSlice.DeepCopy()
+			existingDSSlice.Status.Conditions = []metav1.Condition{
+				{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionUnknown,
+					Reason: util.SliceNotCreated,
+				},
+			}
+			dsToAirSlice := existingDSSlice.DeepCopy()
+			dsToAirSlice.Annotations = map[string]string{
+				util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+			}
+			_, err = v.ValidateUpdate(controllerContext(), existingDSSlice, dsToAirSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring(util.ProvisioningBackendAnnotationKey + " annotation is immutable"))
+
+			// 7. Adding interconnect identity annotations to a non-AIR slice, an ACTIVE slice, or a deleting slice should fail
+			dsWithIdentity := existingDSSlice.DeepCopy()
+			dsWithIdentity.Annotations = map[string]string{
+				util.AIRInterconnectNameAnnotationKey: testInterconnectName,
+				util.AIRInterconnectZoneAnnotationKey: testInterconnectZone,
+			}
+			_, err = v.ValidateUpdate(context.Background(), existingDSSlice, dsWithIdentity)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+
+			activeAirSlice := oldSlice.DeepCopy()
+			activeAirSlice.Status.Conditions = []metav1.Condition{
+				{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionTrue,
+					Reason: string(util.MMIGHealthStatusActive),
+				},
+			}
+			activeAirWithIdentity := activeAirSlice.DeepCopy()
+			activeAirWithIdentity.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
+			activeAirWithIdentity.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
+			_, err = v.ValidateUpdate(context.Background(), activeAirSlice, activeAirWithIdentity)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+
+			now := metav1.Now()
+			deletingAirSlice := oldSlice.DeepCopy()
+			deletingAirSlice.ObjectMeta.DeletionTimestamp = &now
+			deletingAirWithIdentity := deletingAirSlice.DeepCopy()
+			deletingAirWithIdentity.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
+			deletingAirWithIdentity.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
+			_, err = v.ValidateUpdate(context.Background(), deletingAirSlice, deletingAirWithIdentity)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+
+			// 8. Creating a Slice with interconnect identity annotations already set should fail
+			_, err = v.ValidateCreate(context.Background(), stampedSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("AIR interconnect identity annotations cannot be set on creation"))
+
+			// 9. An AIR slice supports 0->N and N->0 partition updates, but rejects N->M updates
+			emptyAirSlice := oldSlice.DeepCopy()
+			emptyAirSlice.Spec.PartitionIds = nil
+			emptyAirSlice.Status.Conditions = []metav1.Condition{
+				{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionUnknown,
+					Reason: util.SliceNotCreated,
+				},
+			}
+			assignedAirSlice := emptyAirSlice.DeepCopy()
+			assignedAirSlice.Spec.PartitionIds = []string{"p1"}
+			_, err = v.ValidateUpdate(context.Background(), emptyAirSlice, assignedAirSlice)
+			Expect(err).NotTo(HaveOccurred())
+
+			// N->M update is rejected
+			reassignedAirSlice := assignedAirSlice.DeepCopy()
+			reassignedAirSlice.Spec.PartitionIds = []string{"p2"}
+			_, err = v.ValidateUpdate(context.Background(), assignedAirSlice, reassignedAirSlice)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("slice partition update is not supported"))
+
+			// N->0 update (scale down to zero / hibernation) is allowed even when ACTIVE and stamped with interconnect annotations
+			activeAssignedAirSlice := assignedAirSlice.DeepCopy()
+			activeAssignedAirSlice.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
+			activeAssignedAirSlice.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
+			activeAssignedAirSlice.Status.Conditions = []metav1.Condition{
+				{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionTrue,
+					Reason: string(util.MMIGHealthStatusActive),
+				},
+			}
+			scaledDownAirSlice := activeAssignedAirSlice.DeepCopy()
+			scaledDownAirSlice.Spec.PartitionIds = nil
+			_, err = v.ValidateUpdate(context.Background(), activeAssignedAirSlice, scaledDownAirSlice)
+			Expect(err).NotTo(HaveOccurred())
+
+			// 0->N reactivation after scale-down (when condition returns to SliceNotCreated) is allowed
+			hibernatedAirSlice := scaledDownAirSlice.DeepCopy()
+			hibernatedAirSlice.Status.Conditions = []metav1.Condition{
+				{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionUnknown,
+					Reason: util.SliceNotCreated,
+				},
+			}
+			reactivatedAirSlice := hibernatedAirSlice.DeepCopy()
+			reactivatedAirSlice.Spec.PartitionIds = []string{"p2"}
+			_, err = v.ValidateUpdate(context.Background(), hibernatedAirSlice, reactivatedAirSlice)
+			Expect(err).NotTo(HaveOccurred())
+		})
+	})
+})
+
+const testControllerUsername = "system:slice-controller"
+
+// controllerContext returns a context carrying an admission request from the slice controller's user.
+func controllerContext() context.Context {
+	return userContext(testControllerUsername)
+}
+
+func userContext(username string) context.Context {
+	return admission.NewContextWithRequest(context.Background(), admission.Request{
+		AdmissionRequest: admissionv1.AdmissionRequest{UserInfo: authenticationv1.UserInfo{Username: username}},
+	})
+}
+
+var _ = Describe("Slice Webhook provisioning-backend annotation ownership", func() {
+	var v *v1beta1.SliceCustomValidator
+	newSlice := func(backend string) *slicev1beta1.Slice {
+		s := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{Name: "owned-slice"},
+			Spec:       slicev1beta1.SliceSpec{Type: slicev1beta1.TypeTpu7x, Topology: "2x2x2", PartitionIds: []string{"p1"}},
+		}
+		if backend != "" {
+			s.Annotations = map[string]string{util.ProvisioningBackendAnnotationKey: backend}
+		}
+		return s
+	}
+	BeforeEach(func() {
+		v = &v1beta1.SliceCustomValidator{EnableSliceUpdate: true, ControllerUsername: testControllerUsername}
+	})
+
+	It("rejects users setting any provisioning backend on create, but allows Slices without it", func() {
+		for _, backend := range []string{util.ProvisioningBackendAIR, util.ProvisioningBackendDS} {
+			_, err := v.ValidateCreate(userContext("alice@example.com"), newSlice(backend))
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("is managed by the system"))
+			_, err = v.ValidateCreate(context.Background(), newSlice(backend))
+			Expect(err).To(HaveOccurred(), "a request without admission info is not the controller's")
+		}
+		_, err := v.ValidateCreate(userContext("alice@example.com"), newSlice(""))
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("lets only the controller stamp the backend on a Slice without one", func() {
+		_, err := v.ValidateUpdate(userContext("system:serviceaccount:default:someone"), newSlice(""), newSlice(util.ProvisioningBackendAIR))
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("is managed by the system"))
+
+		_, err = v.ValidateUpdate(controllerContext(), newSlice(""), newSlice(util.ProvisioningBackendAIR))
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("keeps the backend immutable once set, for users and the controller", func() {
+		_, err := v.ValidateUpdate(userContext("alice@example.com"), newSlice(util.ProvisioningBackendAIR), newSlice(util.ProvisioningBackendDS))
+		Expect(err).To(HaveOccurred())
+		_, err = v.ValidateUpdate(userContext("alice@example.com"), newSlice(util.ProvisioningBackendAIR), newSlice(""))
+		Expect(err).To(HaveOccurred())
+		_, err = v.ValidateUpdate(controllerContext(), newSlice(util.ProvisioningBackendAIR), newSlice(util.ProvisioningBackendDS))
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("immutable"))
+
+		// Updates that don't touch the annotation are fine for anyone.
+		updated := newSlice(util.ProvisioningBackendAIR)
+		updated.Labels = map[string]string{"team": "x"}
+		_, err = v.ValidateUpdate(userContext("alice@example.com"), newSlice(util.ProvisioningBackendAIR), updated)
+		Expect(err).NotTo(HaveOccurred())
 	})
 })

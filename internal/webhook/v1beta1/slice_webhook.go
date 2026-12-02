@@ -18,6 +18,7 @@ package v1beta1
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -40,12 +41,19 @@ var (
 	slicelog = logf.Log.WithName("slice-resource")
 )
 
-// SetupSliceWebhookWithManager registers the webhook for Slice in the manager.
-func SetupSliceWebhookWithManager(mgr ctrl.Manager, enableSliceUpdate, supportSubsliceUpdate bool) error {
+// SetupSliceWebhookWithManager registers the webhook for Slice in the manager. controllerUsername is the
+// user the controller authenticates to the API server as: only that user may set the provisioning-backend
+// annotation, which is immutable once set.
+func SetupSliceWebhookWithManager(mgr ctrl.Manager, enableSliceUpdate, supportSubsliceUpdate bool, controllerUsername string) error {
+	if controllerUsername == "" {
+		// Otherwise every write of the annotation would be rejected, including the controller's own.
+		return errors.New("the controller username must not be empty (see --controller-username)")
+	}
 	return ctrl.NewWebhookManagedBy(mgr).For(&slicev1beta1.Slice{}).
 		WithValidator(&SliceCustomValidator{
 			EnableSliceUpdate:     enableSliceUpdate,
 			SupportSubsliceUpdate: supportSubsliceUpdate,
+			ControllerUsername:    controllerUsername,
 		}).
 		WithDefaulter(&SliceCustomDefaulter{}).
 		Complete()
@@ -93,6 +101,40 @@ func (d *SliceCustomDefaulter) Default(ctx context.Context, obj runtime.Object) 
 type SliceCustomValidator struct {
 	EnableSliceUpdate     bool
 	SupportSubsliceUpdate bool
+	// ControllerUsername is the user the controller authenticates to the API server as. Only this user may
+	// set the provisioning-backend annotation, which is immutable once set.
+	ControllerUsername string
+}
+
+// provisioningBackendPath is the provisioning-backend annotation's path in validation errors.
+var provisioningBackendPath = field.NewPath("metadata", "annotations").Key(util.ProvisioningBackendAnnotationKey)
+
+// validateProvisioningBackendChange rejects setting, changing or removing the provisioning-backend
+// annotation unless the request comes from the controller: the controller picks the backend (from
+// --use-accelerator-interconnect-resource and the accelerator type) and writes the annotation in
+// handleSliceInitialization; users can't choose a backend, regardless of the flag. Even the controller may
+// only set it on a Slice that doesn't have it yet (see validateImmutableAnnotations). A request without
+// admission info in ctx counts as not the controller's. An empty value is the same as no annotation.
+func (v *SliceCustomValidator) validateProvisioningBackendChange(ctx context.Context, slice *slicev1beta1.Slice, oldBackend, newBackend string) error {
+	if oldBackend == newBackend {
+		return nil
+	}
+	username := ""
+	if req, err := admission.RequestFromContext(ctx); err == nil {
+		username = req.UserInfo.Username
+	}
+	if v.ControllerUsername == "" || username != v.ControllerUsername {
+		// Customers' usernames can be email addresses, so only system users are logged by name.
+		requester := "a non-system user"
+		if strings.HasPrefix(username, "system:") {
+			requester = username
+		}
+		slicelog.Info("Rejected a change of the provisioning-backend annotation: only the controller can make it",
+			"name", slice.GetName(), "requester", requester, "controllerUsername", v.ControllerUsername,
+			"oldBackend", oldBackend, "newBackend", newBackend)
+		return field.Forbidden(provisioningBackendPath, "is managed by the system and can't be set, changed or removed")
+	}
+	return nil
 }
 
 var _ webhook.CustomValidator = &SliceCustomValidator{}
@@ -104,6 +146,16 @@ func (v *SliceCustomValidator) ValidateCreate(ctx context.Context, obj runtime.O
 		return nil, fmt.Errorf("expected a Slice object but got %T", obj)
 	}
 	slicelog.Info("Validation for Slice upon creation", "name", slice.GetName())
+
+	if util.HasAIRInterconnectAnnotations(slice) {
+		return nil, field.Forbidden(
+			field.NewPath("metadata", "annotations"),
+			"AIR interconnect identity annotations cannot be set on creation",
+		)
+	}
+	if err := v.validateProvisioningBackendChange(ctx, slice, "", getAnnotation(slice, util.ProvisioningBackendAnnotationKey)); err != nil {
+		return nil, err
+	}
 
 	return nil, validateSlice(slice)
 }
@@ -192,6 +244,66 @@ func validateSliceName(slice *slicev1beta1.Slice) *field.Error {
 	return nil
 }
 
+func getAnnotation(slice *slicev1beta1.Slice, key string) string {
+	if slice == nil || slice.Annotations == nil {
+		return ""
+	}
+	return slice.Annotations[key]
+}
+
+func validateImmutableAnnotations(oldSlice, slice *slicev1beta1.Slice) error {
+	stateReason := util.FindStateCondition(oldSlice)
+	hasStateCondition := stateReason != ""
+	isDeleting := !oldSlice.ObjectMeta.DeletionTimestamp.IsZero()
+
+	oldBackend := getAnnotation(oldSlice, util.ProvisioningBackendAnnotationKey)
+	newBackend := getAnnotation(slice, util.ProvisioningBackendAnnotationKey)
+	if (oldBackend != "" || hasStateCondition || isDeleting) && newBackend != oldBackend {
+		return fmt.Errorf("%s annotation is immutable, cannot change from %q to %q",
+			util.ProvisioningBackendAnnotationKey, oldBackend, newBackend)
+	}
+
+	canStampAIRIdentity := util.IsAIRBackend(oldSlice) &&
+		!isDeleting &&
+		len(slice.Spec.PartitionIds) > 0 &&
+		(stateReason == "" || stateReason == util.SliceNotCreated || stateReason == util.SliceCreationFailed) &&
+		getAnnotation(slice, util.AIRInterconnectNameAnnotationKey) != "" &&
+		getAnnotation(slice, util.AIRInterconnectZoneAnnotationKey) != ""
+
+	for _, key := range []string{
+		util.AIRInterconnectNameAnnotationKey,
+		util.AIRInterconnectZoneAnnotationKey,
+	} {
+		oldVal := getAnnotation(oldSlice, key)
+		newVal := getAnnotation(slice, key)
+		if oldVal == newVal {
+			continue
+		}
+		if oldVal != "" || !canStampAIRIdentity {
+			return fmt.Errorf("%s annotation is immutable, cannot change from %q to %q", key, oldVal, newVal)
+		}
+	}
+	return nil
+}
+
+func isAIRPartitionUpdateAllowed(oldSlice, slice *slicev1beta1.Slice) bool {
+	if !util.IsAIRBackend(oldSlice) || !util.IsAIRBackend(slice) {
+		return false
+	}
+	oldCount := len(oldSlice.Spec.PartitionIds)
+	newCount := len(slice.Spec.PartitionIds)
+	// Pattern 1: 0 -> N activation or reactivation
+	if oldCount == 0 && newCount > 0 {
+		stateReason := util.FindStateCondition(oldSlice)
+		return stateReason == "" || stateReason == util.SliceNotCreated || stateReason == util.SliceCreationFailed
+	}
+	// Pattern 2: N -> 0 scale-down / hibernation
+	if oldCount > 0 && newCount == 0 {
+		return true
+	}
+	return false
+}
+
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type Slice.
 func (v *SliceCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
 	slice, ok := newObj.(*slicev1beta1.Slice)
@@ -205,6 +317,23 @@ func (v *SliceCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newOb
 		return nil, fmt.Errorf("expected an old Slice object but got %T", oldObj)
 	}
 
+	// Only the controller may set the provisioning-backend annotation, which is immutable once set.
+	if err := v.validateProvisioningBackendChange(ctx, slice,
+		getAnnotation(oldSlice, util.ProvisioningBackendAnnotationKey), getAnnotation(slice, util.ProvisioningBackendAnnotationKey)); err != nil {
+		return nil, err
+	}
+	if err := validateImmutableAnnotations(oldSlice, slice); err != nil {
+		return nil, err
+	}
+
+	// Reject N->M partition updates for AIR-managed slices (only 0->N and N->0 are supported for AIR).
+	if util.IsAIRBackend(slice) || util.IsAIRBackend(oldSlice) {
+		if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) &&
+			!isAIRPartitionUpdateAllowed(oldSlice, slice) {
+			return nil, fmt.Errorf("slice partition update is not supported for slice %s", slice.Name)
+		}
+	}
+
 	// If slice update is disabled, block any change to PartitionIds
 	if !v.EnableSliceUpdate {
 		if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) {
@@ -214,7 +343,7 @@ func (v *SliceCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newOb
 
 	// Reject sub-slice updates
 	if util.IsSubslice(&slice.Spec) {
-		if !v.SupportSubsliceUpdate {
+		if !v.SupportSubsliceUpdate && !isAIRPartitionUpdateAllowed(oldSlice, slice) {
 			if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) {
 				return nil, fmt.Errorf("updating partitions for sub-slice is not supported for now")
 			}

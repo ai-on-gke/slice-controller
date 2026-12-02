@@ -22,20 +22,19 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	slicev1beta1 "slice-controller/api/v1beta1"
 
+	"golang.org/x/time/rate"
+	"google.golang.org/api/googleapi"
 	"slice-controller/internal/action"
 	"slice-controller/internal/cache"
 	"slice-controller/internal/metrics"
 	"slice-controller/internal/util"
 	"slice-controller/services"
-	"golang.org/x/time/rate"
-	"google.golang.org/api/googleapi"
 
-	"slice-controller/internal/action/gcehelper"
-	"slice-controller/internal/action/kubehelper"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,6 +49,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"slice-controller/internal/action/gcehelper"
+	"slice-controller/internal/action/kubehelper"
 )
 
 const sliceFormationFailedMessage = "Slice Formation Failed due to Infrastructure failure"
@@ -62,28 +63,32 @@ const (
 // SliceReconciler reconciles a Slice object
 type SliceReconciler struct {
 	client.Client
-	Scheme                            *runtime.Scheme
-	ComputeService                    services.ComputeServiceInterface
-	ProjectNumber                     string
-	Location                          string
-	Region                            string
-	ClusterName                       string
-	ClusterHash                       string
-	KubeHelper                        kubehelper.Client
-	GCEHelper                         gcehelper.GCEClient
-	SliceEngine                       util.Engine
-	RelationalCache                   cache.SliceRelationalCache
-	EnableHighGCEConcurrency          bool
-	EnableHighNodeLabelingConcurrency bool
-	MetricsExporter                   *metrics.MetricsExporter
-	EnableLinkedRunner                bool
-	EnableSliceUpdate                 bool
-	MinRetryDelay                     time.Duration
-	MaxRetryDelay                     time.Duration
-	WorkQueueRateLimit                float64
-	WorkQueueBurst                    int
-	EnableSubSlicing                  bool
-	SupportSubsliceUpdate             bool
+	Scheme                             *runtime.Scheme
+	ComputeService                     services.ComputeServiceInterface
+	ProjectNumber                      string
+	Location                           string
+	Region                             string
+	ClusterName                        string
+	ClusterHash                        string
+	KubeHelper                         kubehelper.Client
+	GCEHelper                          gcehelper.GCEClient
+	SliceEngine                        util.Engine
+	RelationalCache                    cache.SliceRelationalCache
+	EnableHighGCEConcurrency           bool
+	EnableHighNodeLabelingConcurrency  bool
+	MetricsExporter                    *metrics.MetricsExporter
+	EnableLinkedRunner                 bool
+	EnableSliceUpdate                  bool
+	MinRetryDelay                      time.Duration
+	MaxRetryDelay                      time.Duration
+	WorkQueueRateLimit                 float64
+	WorkQueueBurst                     int
+	EnableSubSlicing                   bool
+	SupportSubsliceUpdate              bool
+	UseAcceleratorInterconnectResource bool
+	SupportedAIRAccelerators           map[string]bool
+	// AIRReactivationMode is the ReactivationMode set on new AcceleratorInterconnects (default MANUAL).
+	AIRReactivationMode string
 }
 
 var sliceLogger = ctrl.Log.WithName("sliceController")
@@ -239,7 +244,12 @@ func (r *SliceReconciler) handleSliceDeletion(ctx context.Context, slice *slicev
 	var result ctrl.Result
 	var err error
 
-	if util.IsSubslice(&slice.Spec) {
+	if r.isAIRSlice(slice) {
+		result, err = r.handleAirSliceDeletion(ctx, slice)
+		if err != nil || result.Requeue || result.RequeueAfter > 0 {
+			return result, err
+		}
+	} else if util.IsSubslice(&slice.Spec) {
 		if !r.EnableSubSlicing {
 			log.Error(nil, "SubSlicing is disabled")
 			return ctrl.Result{}, nil
@@ -461,16 +471,28 @@ func (r *SliceReconciler) handleSliceInitialization(ctx context.Context, slice *
 	log := ctrl.LoggerFrom(ctx)
 	log.Info("Slice State: Initializing")
 
-	// 1. Add Finalizer First
-	if !controllerutil.ContainsFinalizer(slice, sliceFinalizerName) {
+	// 1. Add Finalizer & Provisioning Backend Annotation
+	needsFinalizer := !controllerutil.ContainsFinalizer(slice, sliceFinalizerName)
+	backend := r.getProvisioningBackend(slice)
+	needsBackendAnnotation := slice.Annotations == nil || slice.Annotations[util.ProvisioningBackendAnnotationKey] == ""
+
+	if needsFinalizer || needsBackendAnnotation {
 		patch := client.MergeFrom(slice.DeepCopy())
-		controllerutil.AddFinalizer(slice, sliceFinalizerName)
+		if needsFinalizer {
+			controllerutil.AddFinalizer(slice, sliceFinalizerName)
+		}
+		if needsBackendAnnotation {
+			if slice.Annotations == nil {
+				slice.Annotations = make(map[string]string)
+			}
+			slice.Annotations[util.ProvisioningBackendAnnotationKey] = backend
+		}
 
 		if err := r.Patch(ctx, slice, patch); err != nil {
-			log.Error(err, "Failed to add finalizer to Slice")
+			log.Error(err, "Failed to patch metadata (finalizer/annotation) on Slice initialization", "SliceName", slice.Name)
 			return ctrl.Result{}, err
 		}
-		log.Info("Finalizer added to Slice.")
+		log.Info("Initialized metadata (finalizer/annotation) on Slice.", "backend", backend)
 
 		return ctrl.Result{}, nil
 	}
@@ -521,6 +543,9 @@ func (r *SliceReconciler) handlePreflightChecks(ctx context.Context, slice *slic
 	var preflightPassed bool = true
 
 	// 2. Validate partition consistency.
+	// migPartitions maps every partition ID hosted by the MIGs of this Slice to its MIG, for the
+	// one-provisioning-backend-per-MIG check below.
+	migPartitions := make(map[string]string)
 
 	for _, partitionID := range slice.Spec.PartitionIds {
 		// Get MIG from Cache
@@ -531,6 +556,7 @@ func (r *SliceReconciler) handlePreflightChecks(ctx context.Context, slice *slic
 			preflightPassed = false
 			break
 		}
+		addMIGPartitions(migPartitions, MIGInfo)
 
 		// Get ONE representative node from the map
 		// Since MIGs are homogeneous, checking one node is sufficient.
@@ -627,12 +653,82 @@ func (r *SliceReconciler) handlePreflightChecks(ctx context.Context, slice *slic
 		}
 	}
 
+	// 3. Only one provisioning backend per MIG.
+	if preflightPassed {
+		mixedMsg, err := r.otherBackendSliceOnMIGs(ctx, slice, migPartitions)
+		if err != nil {
+			log.Error(err, "Failed to list Slices for the one-backend-per-MIG preflight check")
+			return false, err
+		}
+		if mixedMsg != "" {
+			log.Error(fmt.Errorf("MIG hosts a Slice of another provisioning backend"), "Preflight check failed", "detail", mixedMsg)
+			errMsg = mixedMsg
+			preflightPassed = false
+		}
+	}
+
 	// Patch Status
 	if !preflightPassed {
 		return r.reportPreflightError(ctx, slice, errMsg)
 	}
 
 	return true, nil
+}
+
+// addMIGPartitions records every partition ID (all topology tiers) hosted by the MIG.
+func addMIGPartitions(migPartitions map[string]string, migInfo cache.MIGInfo) {
+	migName := migInfo.Name
+	if idx := strings.LastIndex(migName, "/"); idx >= 0 {
+		migName = migName[idx+1:]
+	}
+	for _, n := range migInfo.Nodes {
+		if n == nil {
+			continue
+		}
+		for _, ids := range n.TopologyPartitionIds {
+			for _, id := range ids {
+				if id != "" {
+					migPartitions[id] = migName
+				}
+			}
+		}
+	}
+}
+
+// otherBackendSliceOnMIGs enforces one provisioning backend per MIG: a MIG (cube) can host several
+// sub-slices at the same time, and the MIG-level health monitor reads partition health with a single API
+// per MIG (AIR QueryFormability vs. legacy GetAvailableAcceleratorTopologies). It returns a preflight error
+// message if any of the given MIG partitions is used by another Slice that has a different provisioning
+// backend and holds (or is acquiring / releasing) GCE resources.
+func (r *SliceReconciler) otherBackendSliceOnMIGs(ctx context.Context, slice *slicev1beta1.Slice, migPartitions map[string]string) (string, error) {
+	if len(migPartitions) == 0 {
+		return "", nil
+	}
+	backend := r.getProvisioningBackend(slice)
+	slices := &slicev1beta1.SliceList{}
+	if err := r.Client.List(ctx, slices); err != nil {
+		return "", err
+	}
+	for i := range slices.Items {
+		other := &slices.Items[i]
+		if other.Name == slice.Name && other.Namespace == slice.Namespace {
+			continue
+		}
+		if reason := util.FindStateCondition(other); reason == "" || reason == util.SliceNotCreated || reason == util.SliceCreationFailed {
+			continue
+		}
+		otherBackend := r.getProvisioningBackend(other)
+		if otherBackend == backend {
+			continue
+		}
+		for _, pid := range other.Spec.PartitionIds {
+			if migName, ok := migPartitions[pid]; ok {
+				return fmt.Sprintf("%s: MIG %s already hosts %s slice %s; only one provisioning backend per MIG is allowed (this slice uses %s)",
+					util.PreflightCheckError, migName, otherBackend, other.Name, backend), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // reportPreflightError patches the slice status with a preflight error message and returns.
@@ -662,6 +758,10 @@ func (r *SliceReconciler) handleSliceUpdate(ctx context.Context, slice *slicev1b
 	expectedGeneration := slice.ObjectMeta.Generation
 	targetPartitions := slice.Spec.PartitionIds
 	log.Info("Captured slice state at beginning of update", "generation", expectedGeneration, "partitions", targetPartitions)
+
+	if r.isAIRSlice(slice) {
+		return r.handleAirSliceUpdate(ctx, slice, expectedGeneration)
+	}
 
 	// 2. Clean up existing resources or stale labels.
 	// We always execute the cleanup action. The action itself checks if the MMIG exists in GCE
@@ -861,11 +961,16 @@ func (r *SliceReconciler) handleSliceFormation(ctx context.Context, slice *slice
 	log := ctrl.LoggerFrom(ctx)
 	log.Info("Slice State: Forming")
 
+	if util.IsSubslice(&slice.Spec) && !r.EnableSubSlicing {
+		log.Error(nil, "SubSlicing is disabled")
+		return ctrl.Result{}, nil
+	}
+
+	if r.isAIRSlice(slice) {
+		return r.handleAirSliceFormation(ctx, slice)
+	}
+
 	if util.IsSubslice(&slice.Spec) {
-		if !r.EnableSubSlicing {
-			log.Error(nil, "SubSlicing is disabled")
-			return ctrl.Result{}, nil
-		}
 		return r.handleSubsliceFormation(ctx, slice)
 	}
 
@@ -1167,6 +1272,11 @@ func (r *SliceReconciler) persistSubsliceOperationAnnotation(ctx context.Context
 // cacheSyncUp performs an initial synchronization of the relational cache with existing Slices.
 func (r *SliceReconciler) cacheSyncUp(ctx context.Context, slice *slicev1beta1.Slice) error {
 	log := ctrl.LoggerFrom(ctx)
+
+	if r.isAIRSlice(slice) {
+		return r.cacheSyncUpAir(ctx, slice)
+	}
+
 	// For Sub-slices, we don't have an MMIG to query.
 	// Instead, we check if the partition is configured for this slice in GCE.
 	if util.IsSubslice(&slice.Spec) && r.EnableSubSlicing {
@@ -1289,7 +1399,8 @@ func (r *SliceReconciler) cacheSyncUpSubslice(ctx context.Context, slice *slicev
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *SliceReconciler) SetupWithManager(mgr ctrl.Manager, workerCount int) error {
-	r.GCEHelper = gcehelper.NewClient(r.ComputeService, r.EnableHighGCEConcurrency, r.EnableSubSlicing)
+	r.GCEHelper = gcehelper.NewClient(r.ComputeService, r.EnableHighGCEConcurrency, r.EnableSubSlicing,
+		gcehelper.WithAIRReactivationMode(r.AIRReactivationMode))
 
 	// Define the predicate to filter events before they hit the workqueue
 	slicePredicate := predicate.Funcs{
@@ -1967,4 +2078,49 @@ func (r *SliceReconciler) unlabelSubsliceNodes(ctx context.Context, slice *slice
 		}
 	}
 	return nil
+}
+
+// getProvisioningBackend determines which provisioning backend owns a Slice.
+//
+//  1. Explicit Metadata Annotation (Source of Truth):
+//     If the Slice already has the "accelerator.gke.io/provisioning-backend" annotation set,
+//     its value (e.g., "accelerator-interconnect-resource" or "dynamic-slicing") is returned directly.
+//     This ensures determinism and guarantees that existing slices remain bound to their
+//     provisioned backend even across controller restarts or configuration changes.
+//
+//  2. Initial Creation / Admission Fallback:
+//     While the Slice is still initializing (r.isSliceInitializing(slice) && util.FindStateCondition(slice) == "")
+//     and does not yet have a provisioning-backend annotation stamped, the reconciler checks if AIR is
+//     enabled via controller flags and if the requested accelerator type (Spec.Type) is supported.
+//     handleSliceInitialization explicitly stamps the resolved backend ("accelerator-interconnect-resource"
+//     or "dynamic-slicing") before any state condition is set or backend RPCs are issued.
+//
+//  3. GCE Dynamic Slicing Default:
+//     All other unannotated slices (including any slice that already has a state condition)
+//     default to util.ProvisioningBackendDS ("dynamic-slicing").
+func (r *SliceReconciler) getProvisioningBackend(slice *slicev1beta1.Slice) string {
+	if slice.Annotations != nil {
+		if backend, ok := slice.Annotations[util.ProvisioningBackendAnnotationKey]; ok && backend != "" {
+			return backend
+		}
+	}
+	if r.isSliceInitializing(slice) && util.FindStateCondition(slice) == "" {
+		if r.UseAcceleratorInterconnectResource && r.SupportedAIRAccelerators[string(slice.Spec.Type)] {
+			return util.ProvisioningBackendAIR
+		}
+	}
+	return util.ProvisioningBackendDS
+}
+
+// isAIRSlice checks if a slice is managed by the GCE AcceleratorInterconnect Resource (AIR) backend.
+func (r *SliceReconciler) isAIRSlice(slice *slicev1beta1.Slice) bool {
+	return r.getProvisioningBackend(slice) == util.ProvisioningBackendAIR
+}
+
+// isGCEDynamicSlice checks if a slice is provisioned and managed via GCE Dynamic Slicing
+// (using GCE Multi-MIGs and GCE Accelerator Topologies APIs).
+// Slices with no provisioning-backend annotation (unannotated GCE Dynamic Slicing slices)
+// default to dynamic slicing.
+func (r *SliceReconciler) isGCEDynamicSlice(slice *slicev1beta1.Slice) bool {
+	return r.getProvisioningBackend(slice) == util.ProvisioningBackendDS
 }

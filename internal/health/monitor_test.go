@@ -17,6 +17,7 @@ package health
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	previewcompute "google.golang.org/api/compute/v1.preview"
 	"google.golang.org/api/googleapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	slicev1beta1 "slice-controller/api/v1beta1"
 	"slice-controller/internal/cache"
 	"slice-controller/internal/mocks"
 	"slice-controller/internal/util"
@@ -74,7 +77,9 @@ func setupMonitorTest(t *testing.T, enableLinkedRunner bool) *monitorTestHarness
 	mockRC := mocks.NewMockMonitorRelationalCacheInterface(ctrl)
 	mockHC := mocks.NewMockMonitorHealthCacheInterface(ctrl)
 	mockGCE := mocks.NewMockGCEClient(ctrl)
-	fakeClient := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build()
+	scheme := runtime.NewScheme()
+	require.NoError(t, slicev1beta1.AddToScheme(scheme))
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
 
 	monitor, err := NewMonitor(
 		fakeClient,
@@ -948,4 +953,598 @@ func TestMonitor_Worker_MIG_LinkedRunner_Fallback_Success(t *testing.T) {
 
 	assert.True(t, processed)
 	assert.Equal(t, 0, h.monitor.healthMonitorQueue.Len())
+}
+
+func TestMonitor_Worker_AIR_InterconnectHealth(t *testing.T) {
+	t.Run("syncs ACTIVE AcceleratorInterconnect status using stamped zone annotation", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: interconnectName,
+					util.AIRInterconnectZoneAnnotationKey: "us-east1-b",
+				},
+			},
+		}))
+
+		h.mockGCE.EXPECT().GetAcceleratorInterconnect(gomock.Any(), testProject, "us-east1-b", interconnectName).
+			Return(&previewcompute.AcceleratorInterconnect{
+				Name: interconnectName,
+				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
+					State: string(cache.MMIGHealthStatusActive),
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMMIGHealth(targetURL, cache.MMIGHealthStatusActive, "")
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("syncs FAILED AcceleratorInterconnect status with StateDetails errors", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: interconnectName,
+					util.AIRInterconnectZoneAnnotationKey: "us-east1-b",
+				},
+			},
+		}))
+
+		h.mockGCE.EXPECT().GetAcceleratorInterconnect(gomock.Any(), testProject, "us-east1-b", interconnectName).
+			Return(&previewcompute.AcceleratorInterconnect{
+				Name: interconnectName,
+				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
+					State: string(cache.MMIGHealthStatusFailed),
+					StateDetails: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatusAcceleratorInterconnectStateDetails{
+						Error: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatusAcceleratorInterconnectStateDetailsError{
+							Errors: []*previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatusAcceleratorInterconnectStateDetailsErrorErrors{
+								{Code: "HARDWARE_FAILURE", Message: "link down"},
+								{Code: "TOPOLOGY_BROKEN", Message: "switch offline"},
+							},
+						},
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMMIGHealth(targetURL, cache.MMIGHealthStatusFailed, "HARDWARE_FAILURE: link down; TOPOLOGY_BROKEN: switch offline")
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("marks NotFound on 404 error without requeueing", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: interconnectName,
+					util.AIRInterconnectZoneAnnotationKey: "us-east1-b",
+				},
+			},
+		}))
+
+		h.mockGCE.EXPECT().GetAcceleratorInterconnect(gomock.Any(), testProject, "us-east1-b", interconnectName).
+			Return(nil, &googleapi.Error{Code: http.StatusNotFound, Message: "not found"})
+		h.mockHC.EXPECT().SetMMIGHealth(targetURL, cache.MMIGHealthStatusNotFound, mmigNotFoundErrorMsg)
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 0, h.monitor.healthMonitorQueue.NumRequeues(Job{ResourceURL: targetURL}))
+	})
+
+	t.Run("requeues without calling GCE when interconnect-zone annotation is missing", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: interconnectName,
+				},
+			},
+		}))
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 1, h.monitor.healthMonitorQueue.NumRequeues(Job{ResourceURL: targetURL}))
+	})
+
+	t.Run("skips non-AIR sub-slice when AIR support is enabled on monitor", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS,
+				},
+			},
+		}))
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 0, h.monitor.healthMonitorQueue.NumRequeues(Job{ResourceURL: targetURL}))
+	})
+
+	t.Run("routes non-AIR super-slice to GetMMIGHealthStatus when AIR support is enabled on monitor", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "4x4x4"}
+
+		mmigName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(mmigName)
+
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS,
+				},
+			},
+		}))
+
+		h.mockGCE.EXPECT().GetMMIGHealthStatus(gomock.Any(), testProject, testRegion, mmigName).
+			Return(cache.SuperSliceHealthStatus{
+				MMIGName: mmigName,
+				TopologyHealths: []*cache.SuperSliceTopologyHealth{
+					{AcceleratorTopology: "4x4x4", HealthStatus: cache.MMIGHealthStatusActive},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMMIGHealth(targetURL, cache.MMIGHealthStatusActive, "")
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("cleans up MMIG health cache without requeueing when Slice CR is not found", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "2x2x2"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+
+		h.mockHC.EXPECT().CleanupMMIGHealth(targetURL)
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 0, h.monitor.healthMonitorQueue.NumRequeues(Job{ResourceURL: targetURL}))
+	})
+}
+
+func TestMonitor_Worker_AIR_QueryFormability(t *testing.T) {
+	const expectedSubblockURL = "projects/test-reservation-project/zones/us-central1-a/reservations/air-test/reservationBlocks/air-test-block-0001/reservationSubBlocks/air-test-block-0001-subblock-0001"
+
+	makeAIRMigInfo := func(testURL string) cache.MIGInfo {
+		dummyNodes := make(map[string]*cache.NodeInfo, 16)
+		for i := 0; i < 16; i++ {
+			nodeName := fmt.Sprintf("node-%d", i)
+			dummyNodes[nodeName] = &cache.NodeInfo{
+				Name:                nodeName,
+				ReservationProject:  "test-reservation-project",
+				ReservationName:     "air-test",
+				ReservationBlock:    "air-test-block-0001",
+				ReservationSubblock: "air-test-block-0001-subblock-0001",
+				ReservationBlockID:  "eb20c26d9472a34adc886fb12366fb39",
+				TopologyPartitionIds: map[string][]string{
+					"4x4x4": {"sb0"},
+					"2x4x4": {"sb0-p0"},
+				},
+			}
+		}
+		return cache.MIGInfo{
+			Name:  testURL,
+			Nodes: dummyNodes,
+		}
+	}
+
+	t.Run("syncs MIG health using full reservationSubBlocks URL and own partition IDs", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+
+		testURL := migURL("mig-air")
+		migInfo := makeAIRMigInfo(testURL)
+		expectedPartitions := map[string]struct{}{
+			"sb0":    {},
+			"sb0-p0": {},
+		}
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockGCE.EXPECT().QueryFormability(gomock.Any(), testProject, testZone, "mig-air", []string{expectedSubblockURL}, expectedPartitions).
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-air",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"sb0": {
+						AcceleratorTopology:             "4x4x4",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+					"sb0-p0": {
+						AcceleratorTopology:             "2x4x4",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any()).Do(func(_ string, topos map[string]cache.AcceleratorTopologyInfo) {
+			assert.Equal(t, cache.MIGHealthStatusHealthy, topos["sb0-p0"].AcceleratorTopologyHealthStatus)
+		})
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: testURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("falls back to monitor projectNumber when node ReservationProject is empty", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+
+		testURL := migURL("mig-air-same-proj")
+		migInfo := makeAIRMigInfo(testURL)
+		for _, n := range migInfo.Nodes {
+			n.ReservationProject = ""
+		}
+		fallbackSubblockURL := fmt.Sprintf(
+			"projects/%s/zones/%s/reservations/air-test/reservationBlocks/air-test-block-0001/reservationSubBlocks/air-test-block-0001-subblock-0001",
+			testProject, testZone,
+		)
+		expectedPartitions := map[string]struct{}{
+			"sb0":    {},
+			"sb0-p0": {},
+		}
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockGCE.EXPECT().QueryFormability(gomock.Any(), testProject, testZone, "mig-air-same-proj", []string{fallbackSubblockURL}, expectedPartitions).
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-air-same-proj",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"sb0": {
+						AcceleratorTopology:             "4x4x4",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any())
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: testURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("marks MIG UNKNOWN and requeues without calling GCE when reservation subblock labels are missing", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+
+		testURL := migURL("mig-air-missing-labels")
+		migInfo := makeAIRMigInfo(testURL)
+		for _, n := range migInfo.Nodes {
+			n.ReservationSubblock = ""
+		}
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusUnknown, gomock.Any())
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any()).Do(func(_ string, topos map[string]cache.AcceleratorTopologyInfo) {
+			assert.Equal(t, cache.MIGHealthStatusUnknown, topos["sb0-p0"].AcceleratorTopologyHealthStatus)
+		})
+
+		job := Job{ResourceURL: testURL}
+		h.monitor.healthMonitorQueue.Add(job)
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 1, h.monitor.healthMonitorQueue.NumRequeues(job))
+	})
+
+	t.Run("marks MIG and subslice partitions UNKNOWN and requeues on subblock probe error", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+
+		testURL := migURL("mig-air")
+		migInfo := makeAIRMigInfo(testURL)
+		expectedPartitions := map[string]struct{}{
+			"sb0":    {},
+			"sb0-p0": {},
+		}
+		probeErr := &util.APICallError{
+			Err: errors.New(`formability error for subblock "` + expectedSubblockURL + `" in zone "us-central1-a": UNPROVISIONED_SUBBLOCK: subblock has no instances`),
+		}
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockGCE.EXPECT().QueryFormability(gomock.Any(), testProject, testZone, "mig-air", []string{expectedSubblockURL}, expectedPartitions).
+			Return(cache.AcceleratorTopologies{}, probeErr)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusUnknown, probeErr.Error())
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any()).Do(func(_ string, topos map[string]cache.AcceleratorTopologyInfo) {
+			assert.Equal(t, cache.MIGHealthStatusUnknown, topos["sb0-p0"].AcceleratorTopologyHealthStatus)
+		})
+
+		job := Job{ResourceURL: testURL}
+		h.monitor.healthMonitorQueue.Add(job)
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+		assert.Equal(t, 1, h.monitor.healthMonitorQueue.NumRequeues(job))
+	})
+}
+
+func TestMonitor_Scheduler_AIR_MixedSlices(t *testing.T) {
+	h := setupMonitorTest(t, false)
+	h.monitor.WithAIRSupport(true)
+
+	airSubslice := "air-subslice"
+	dsSubslice := "ds-subslice"
+	dsSuperslice := "ds-superslice"
+
+	h.mockRC.EXPECT().GetAllMIGNames().Return(nil).AnyTimes()
+	h.mockRC.EXPECT().GetAllSliceNames().Return([]string{airSubslice, dsSubslice, dsSuperslice}).AnyTimes()
+	h.sliceInfoByName[airSubslice] = cache.SliceInfo{Name: airSubslice, Topology: "2x2x2"}
+	h.sliceInfoByName[dsSubslice] = cache.SliceInfo{Name: dsSubslice, Topology: "2x2x2"}
+	h.sliceInfoByName[dsSuperslice] = cache.SliceInfo{Name: dsSuperslice, Topology: "4x4x4"}
+
+	require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: airSubslice,
+			Annotations: map[string]string{
+				util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+			},
+		},
+	}))
+	require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: dsSubslice,
+			Annotations: map[string]string{
+				util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS,
+			},
+		},
+	}))
+	require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: dsSuperslice,
+			Annotations: map[string]string{
+				util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS,
+			},
+		},
+	}))
+
+	h.mockHC.EXPECT().GetAllMIGKeys().Return(map[string]struct{}{}).AnyTimes()
+	h.mockHC.EXPECT().GetAllMMIGKeys().Return(map[string]struct{}{}).AnyTimes()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		h.monitor.runScheduler(h.ctx)
+	}()
+
+	time.Sleep(h.monitor.pollInterval * 5)
+	h.cancel()
+	wg.Wait()
+
+	seenURLs := make(map[string]bool)
+	for h.monitor.healthMonitorQueue.Len() > 0 {
+		item, _ := h.monitor.healthMonitorQueue.Get()
+		seenURLs[item.ResourceURL] = true
+		h.monitor.healthMonitorQueue.Done(item)
+	}
+
+	assert.True(t, seenURLs[mmigURL(hashedMMIGName(airSubslice))], "AIR sub-slice should be enqueued")
+	assert.False(t, seenURLs[mmigURL(hashedMMIGName(dsSubslice))], "non-AIR DS sub-slice should be skipped")
+	assert.True(t, seenURLs[mmigURL(hashedMMIGName(dsSuperslice))], "non-AIR super-slice should be enqueued")
+}
+
+func TestMonitor_Worker_AIR_NonAIRMIGFallback(t *testing.T) {
+	t.Run("routes MIG hosting a non-AIR Slice to GetAvailableAcceleratorTopologies", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true)
+
+		testURL := migURL("mig-ds")
+		migInfo := makeValidMigInfo(testURL)
+		for _, n := range migInfo.Nodes {
+			n.TopologyPartitionIds = map[string][]string{"2x2x2": {"p-ds"}}
+		}
+		h.sliceNamesByPartition["p-ds"] = "ds-slice"
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "ds-slice",
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS,
+				},
+			},
+		}))
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockGCE.EXPECT().GetAvailableAcceleratorTopologies(gomock.Any(), testProject, testZone, "mig-ds").
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-ds",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"p-ds": {
+						AcceleratorTopology:             "2x2x2",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+					"4x4x4": {
+						AcceleratorTopology:             "4x4x4",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any())
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: testURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("routes MIG whose accelerator type is not in SupportedAIRAccelerators to GetAvailableAcceleratorTopologies", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(true).WithSupportedAIRAccelerators(map[string]bool{TpuV7XAcceleratorLabelValue: true})
+
+		testURL := migURL("mig-v6e")
+		dummyNodes := make(map[string]*cache.NodeInfo, nodesPerMigFallback)
+		for i := 0; i < nodesPerMigFallback; i++ {
+			nodeName := fmt.Sprintf("node-%d", i)
+			dummyNodes[nodeName] = &cache.NodeInfo{
+				Name:            nodeName,
+				AcceleratorType: TpuV6EAcceleratorLabelValue,
+			}
+		}
+		migInfo := cache.MIGInfo{Name: testURL, Nodes: dummyNodes}
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
+		h.mockGCE.EXPECT().GetAvailableAcceleratorTopologies(gomock.Any(), testProject, testZone, "mig-v6e").
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-v6e",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"16x16": {
+						AcceleratorTopology:             "16x16",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any())
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: testURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+}
+
+func TestMonitor_AIRSliceMonitoredWhenAIRFlagOff(t *testing.T) {
+	t.Run("MMIG queue uses AcceleratorInterconnect path for an AIR-backed slice", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(false)
+		h.sliceInfoByName[testSliceName] = cache.SliceInfo{Name: testSliceName, Topology: "4x4x4"}
+
+		interconnectName := hashedMMIGName(testSliceName)
+		targetURL := mmigURL(interconnectName)
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: testSliceName,
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: interconnectName,
+					util.AIRInterconnectZoneAnnotationKey: "us-east1-b",
+				},
+			},
+		}))
+
+		h.mockGCE.EXPECT().GetAcceleratorInterconnect(gomock.Any(), testProject, "us-east1-b", interconnectName).
+			Return(&previewcompute.AcceleratorInterconnect{
+				Name:   interconnectName,
+				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{State: string(cache.MMIGHealthStatusActive)},
+			}, nil)
+		h.mockGCE.EXPECT().GetMMIGHealthStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		h.mockHC.EXPECT().SetMMIGHealth(targetURL, cache.MMIGHealthStatusActive, "")
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: targetURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+
+	t.Run("MIG hosting an AIR slice uses QueryFormability without SliceID ownership checks", func(t *testing.T) {
+		h := setupMonitorTest(t, false)
+		h.monitor.WithAIRSupport(false)
+
+		testURL := migURL("mig-air-flag-off")
+		nodes := make(map[string]*cache.NodeInfo, 16)
+		for i := 0; i < 16; i++ {
+			name := fmt.Sprintf("node-%d", i)
+			nodes[name] = &cache.NodeInfo{
+				Name:                 name,
+				ReservationName:      "air-test",
+				ReservationBlock:     "air-test-block-0001",
+				ReservationSubblock:  "air-test-block-0001-subblock-0001",
+				TopologyPartitionIds: map[string][]string{"4x4x4": {"sb0"}, "2x2x2": {"sb0-p0"}},
+			}
+		}
+		h.sliceNamesByPartition["sb0-p0"] = testSliceName
+		require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        testSliceName,
+				Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+			},
+		}))
+
+		h.mockRC.EXPECT().GetMIG(testURL).Return(cache.MIGInfo{Name: testURL, Nodes: nodes}, true)
+		h.mockGCE.EXPECT().GetAvailableAcceleratorTopologies(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		h.mockGCE.EXPECT().QueryFormability(gomock.Any(), testProject, testZone, "mig-air-flag-off", gomock.Any(), gomock.Any()).
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-air-flag-off",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"sb0":    {AcceleratorTopology: "4x4x4", AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy},
+					"sb0-p0": {AcceleratorTopology: "2x2x2", AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any())
+
+		h.monitor.healthMonitorQueue.Add(Job{ResourceURL: testURL})
+		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
+	})
+}
+
+func TestMonitor_MixedBackendMIGUsesLegacyAPI(t *testing.T) {
+	h := setupMonitorTest(t, false)
+	h.monitor.WithAIRSupport(true)
+
+	testURL := migURL("mig-mixed")
+	nodes := make(map[string]*cache.NodeInfo, 16)
+	for i := 0; i < 16; i++ {
+		name := fmt.Sprintf("node-%d", i)
+		sub := "sb0-p0"
+		if i >= 8 {
+			sub = "sb0-p1"
+		}
+		nodes[name] = &cache.NodeInfo{
+			Name:                 name,
+			AcceleratorType:      "tpu7x",
+			ReservationName:      "air-test",
+			ReservationBlock:     "air-test-block-0001",
+			ReservationSubblock:  "air-test-block-0001-subblock-0001",
+			TopologyPartitionIds: map[string][]string{"4x4x4": {"sb0"}, "2x4x4": {sub}},
+		}
+	}
+	h.sliceNamesByPartition["sb0-p0"] = "air-half"
+	h.sliceNamesByPartition["sb0-p1"] = "legacy-half"
+	require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{ObjectMeta: metav1.ObjectMeta{
+		Name: "air-half", Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR}}}))
+	require.NoError(t, h.fakeClient.Create(h.ctx, &slicev1beta1.Slice{ObjectMeta: metav1.ObjectMeta{
+		Name: "legacy-half", Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendDS}}}))
+
+	assert.False(t, h.monitor.isAIRMIG(h.ctx, cache.MIGInfo{Name: testURL, Nodes: nodes}),
+		"a MIG hosting both AIR and legacy Slices must use the legacy topology API")
+
+	// Same MIG with only the AIR Slice uses QueryFormability; with no Slice the flag decides.
+	delete(h.sliceNamesByPartition, "sb0-p1")
+	assert.True(t, h.monitor.isAIRMIG(h.ctx, cache.MIGInfo{Name: testURL, Nodes: nodes}))
+	delete(h.sliceNamesByPartition, "sb0-p0")
+	assert.True(t, h.monitor.isAIRMIG(h.ctx, cache.MIGInfo{Name: testURL, Nodes: nodes}))
+	h.monitor.WithAIRSupport(false)
+	assert.False(t, h.monitor.isAIRMIG(h.ctx, cache.MIGInfo{Name: testURL, Nodes: nodes}))
 }

@@ -28,7 +28,10 @@ type NodeInfo struct {
 	Name                      string
 	MIGName                   string              // back reference to the parent MIG
 	TopologyPartitionIds      map[string][]string // TopologyPartitionIds maps a topology to its partition IDs. For the non-linked runner case, on each node, for each partition label, there is only one hash value. For the linked runner case, a partition label can have multiple hash values.
+	ReservationProject        string
 	ReservationName           string
+	ReservationBlock          string
+	ReservationSubblock       string
 	ReservationBlockID        string
 	NodePoolName              string
 	IsLinkedRunnerControlNode bool
@@ -335,7 +338,7 @@ func (rc *RelationalCache) GetMIGByPartitionID(partitionID string) (MIGInfo, boo
 // ### Node Functions ###
 
 // UpdateNodeInfo adds or updates a node (control node for Linked VM) in the relational cache.
-func (rc *RelationalCache) UpdateNodeInfo(migName, nodeName, reservationName, reservationBlockID, nodePoolName string, topologyPartitionIds map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error {
+func (rc *RelationalCache) UpdateNodeInfo(migName, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName string, topologyPartitionIds map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error {
 	if migName == "" {
 		return fmt.Errorf("MIG name cannot be empty")
 	}
@@ -379,7 +382,10 @@ func (rc *RelationalCache) UpdateNodeInfo(migName, nodeName, reservationName, re
 	nodeInfo := &NodeInfo{
 		Name:                      nodeName,
 		MIGName:                   migName,
+		ReservationProject:        reservationProject,
 		ReservationName:           reservationName,
+		ReservationBlock:          reservationBlock,
+		ReservationSubblock:       reservationSubblock,
 		ReservationBlockID:        reservationBlockID,
 		NodePoolName:              nodePoolName,
 		IsLinkedRunnerControlNode: isLinkedRunnerControlNode,
@@ -589,7 +595,10 @@ func deepCopyNodeInfo(ni *NodeInfo) NodeInfo {
 	return NodeInfo{
 		Name:                      ni.Name,
 		MIGName:                   ni.MIGName,
+		ReservationProject:        ni.ReservationProject,
 		ReservationName:           ni.ReservationName,
+		ReservationBlock:          ni.ReservationBlock,
+		ReservationSubblock:       ni.ReservationSubblock,
 		ReservationBlockID:        ni.ReservationBlockID,
 		NodePoolName:              ni.NodePoolName,
 		TopologyPartitionIds:      copyTopologyPartitionIdsMap(ni.TopologyPartitionIds),

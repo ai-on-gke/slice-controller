@@ -20,6 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	betacompute "google.golang.org/api/compute/v0.beta"
 )
 
 // APICallError indicates a failure when sending the initial HTTP request to GCE.
@@ -76,6 +78,34 @@ func (e *GCEOperationFailureError) Error() string {
 		errStrs = append(errStrs, fmt.Sprintf("{Code: %s, Message: %s}", d.Code, d.Message))
 	}
 	return fmt.Sprintf("operation %s failed: %s", e.OperationName, strings.Join(errStrs, ", "))
+}
+
+// FormatZonalOperationError extracts a formatted GCEOperationFailureError message from a GCE operation
+// if it contains operation errors, or returns an empty string otherwise.
+func FormatZonalOperationError(op *betacompute.Operation, fallbackOpName string) string {
+	if op == nil || op.Error == nil || len(op.Error.Errors) == 0 {
+		return ""
+	}
+	opName := op.Name
+	if opName == "" {
+		opName = fallbackOpName
+	}
+	var details []GCEErrorDetail
+	for _, e := range op.Error.Errors {
+		if e != nil {
+			details = append(details, GCEErrorDetail{
+				Code:    e.Code,
+				Message: e.Message,
+			})
+		}
+	}
+	if len(details) == 0 {
+		return ""
+	}
+	return (&GCEOperationFailureError{
+		OperationName: opName,
+		Details:       details,
+	}).Error()
 }
 
 var ErrDeformationSkipped = errors.New("deformation skipped because MMIG has no members")

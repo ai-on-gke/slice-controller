@@ -3294,7 +3294,8 @@ var _ = Describe("Sub-slice Reconciliation", func() {
 				}, time.Second*10, time.Millisecond*250).Should(BeTrue())
 			}
 
-			reconcileOnce() // Initialization: Finalizer
+			reconcileOnce() // Initialization: Metadata (provisioning-backend annotation)
+			reconcileOnce() // Initialization: Status (SliceNotCreated)
 
 			// The next reconciliation should trigger formation and fail with an External ID mismatch error
 			// It should NOT retry, so no error is expected.

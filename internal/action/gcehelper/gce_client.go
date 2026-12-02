@@ -18,19 +18,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"sync"
 
+	betacompute "google.golang.org/api/compute/v0.beta"
+	previewcompute "google.golang.org/api/compute/v1.preview"
+	"google.golang.org/api/googleapi"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/klog/v2"
 	slicev1beta1 "slice-controller/api/v1beta1"
 	"slice-controller/internal/cache"
 	"slice-controller/internal/metrics"
 	"slice-controller/internal/util"
 	"slice-controller/services"
-	betacompute "google.golang.org/api/compute/v0.beta"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/klog/v2"
 )
 
 const (
@@ -41,6 +44,13 @@ const (
 
 	// Workload policy type
 	highThroughput = "HIGH_THROUGHPUT"
+)
+
+var (
+	// airInsertOpTimeout and airInsertPollInterval control how long CreateAcceleratorInterconnect waits on
+	// the insert operation (same defaults as other operations); variables so tests can shorten them.
+	airInsertOpTimeout    = opTimeoutPeriod
+	airInsertPollInterval = opPollInterval
 )
 
 // MigAction represents the action performed on a MIG (e.g., attach, detach).
@@ -67,6 +77,10 @@ type GCEClient interface {
 	GetMMIGHealthStatus(ctx context.Context, projectID string, region string, sliceName string) (cache.SuperSliceHealthStatus, error)
 	ListMultiMigMembers(ctx context.Context, projectID, region, mmigName string) ([]*betacompute.MultiMigMember, error)
 	ConfigureAcceleratorTopology(ctx context.Context, projectID, zone, igmName string, req *betacompute.InstanceGroupManagersConfigureAcceleratorTopologiesRequest, requestId string) (*betacompute.Operation, error)
+	CreateAcceleratorInterconnect(ctx context.Context, projectID, zone string, slice *slicev1beta1.Slice, clusterHash string) error
+	DeleteAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string, uid types.UID, generation int64, retryAttempt int) error
+	GetAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string) (*previewcompute.AcceleratorInterconnect, error)
+	QueryFormability(ctx context.Context, projectID, zone, igmName string, subblocks []string, allowedPartitions map[string]struct{}) (cache.AcceleratorTopologies, error)
 }
 
 type getOperationFunc func(ctx context.Context, project, location, operationName string) (*betacompute.Operation, error)
@@ -75,15 +89,35 @@ type gceClientImpl struct {
 	enableHighGCEConcurrency bool
 	enableSubSlicing         bool
 	computeService           services.ComputeServiceInterface
+	// airReactivationMode is the ReactivationMode set on new AcceleratorInterconnects.
+	airReactivationMode string
+}
+
+// ClientOption customizes the GCE client.
+type ClientOption func(*gceClientImpl)
+
+// WithAIRReactivationMode sets the ReactivationMode used when inserting AcceleratorInterconnects.
+// An empty mode keeps the default (MANUAL).
+func WithAIRReactivationMode(mode string) ClientOption {
+	return func(c *gceClientImpl) {
+		if mode != "" {
+			c.airReactivationMode = mode
+		}
+	}
 }
 
 // NewClient creates a new GCE client.
-func NewClient(computeService services.ComputeServiceInterface, enableHighGCEConcurrency bool, enableSubSlicing bool) GCEClient {
-	return &gceClientImpl{
+func NewClient(computeService services.ComputeServiceInterface, enableHighGCEConcurrency bool, enableSubSlicing bool, opts ...ClientOption) GCEClient {
+	c := &gceClientImpl{
 		computeService:           computeService,
 		enableHighGCEConcurrency: enableHighGCEConcurrency,
 		enableSubSlicing:         enableSubSlicing,
+		airReactivationMode:      services.AIRReactivationModeManual,
 	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 func (c *gceClientImpl) CreateWorkloadPolicy(ctx context.Context, projectID string, region string, slice *slicev1beta1.Slice, clusterHash string) error {
@@ -347,10 +381,14 @@ func (c *gceClientImpl) DetachPivotMIGFromMMIG(ctx context.Context, projectID, r
 }
 
 func (c *gceClientImpl) waitForOperation(ctx context.Context, project, location, operationName string, getFunc getOperationFunc) error {
-	opCtx, cancel := context.WithTimeout(ctx, opTimeoutPeriod)
+	return c.waitForOperationWithTimeout(ctx, project, location, operationName, getFunc, opTimeoutPeriod, opPollInterval)
+}
+
+func (c *gceClientImpl) waitForOperationWithTimeout(ctx context.Context, project, location, operationName string, getFunc getOperationFunc, timeout, pollInterval time.Duration) error {
+	opCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	ticker := time.NewTicker(opPollInterval)
+	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
 	for {
@@ -559,4 +597,329 @@ func (c *gceClientImpl) ConfigureAcceleratorTopology(ctx context.Context, projec
 		return op, &util.OperationError{Err: fmt.Errorf("failed waiting for configure topology operation: %w", err)}
 	}
 	return op, nil
+}
+
+// airReactivationModeOrDefault returns the configured AIR ReactivationMode, defaulting to MANUAL
+// (e.g. for clients constructed without NewClient in tests).
+func (c *gceClientImpl) airReactivationModeOrDefault() string {
+	if c.airReactivationMode == "" {
+		return services.AIRReactivationModeManual
+	}
+	return c.airReactivationMode
+}
+
+func (c *gceClientImpl) CreateAcceleratorInterconnect(ctx context.Context, projectID, zone string, slice *slicev1beta1.Slice, clusterHash string) error {
+	interconnectName := ""
+	if slice.Annotations != nil {
+		interconnectName = slice.Annotations[util.AIRInterconnectNameAnnotationKey]
+	}
+	if interconnectName == "" {
+		interconnectName = util.GetResourceName(slice.Name, clusterHash)
+	}
+	requestID := util.GenerateRequestID(
+		slice.UID,
+		slice.Status.ObservedGeneration,
+		util.AirInsertResourceName(slice.Spec.Topology, slice.Spec.PartitionIds),
+		util.InsertOperation,
+		util.GetRetryAttempt(slice),
+	)
+	req := &previewcompute.AcceleratorInterconnectsInsertRequest{
+		Resource: &previewcompute.AcceleratorInterconnect{
+			Name:                interconnectName,
+			Description:         string(slice.UID),
+			AcceleratorTopology: slice.Spec.Topology,
+			ReactivationMode:    c.airReactivationModeOrDefault(),
+			Params: &previewcompute.AcceleratorInterconnectParams{
+				CapacityPool: &previewcompute.CapacityPool{
+					PartitionIds: slice.Spec.PartitionIds,
+				},
+			},
+		},
+	}
+	alreadyExists := false
+	apiCall := func() (*previewcompute.Operation, error) {
+		alreadyExists = false
+		op, err := c.computeService.InsertAcceleratorInterconnect(ctx, projectID, zone, req, requestID)
+		if err != nil {
+			var gerr *googleapi.Error
+			if errors.As(err, &gerr) && gerr.Code == util.ResourceAlreadyExists {
+				alreadyExists = true
+			}
+		}
+		return op, err
+	}
+	op, err := util.RetryGCECall(ctx, apiCall, util.ResourceAlreadyExists)
+	if err != nil {
+		return &util.APICallError{Err: fmt.Errorf("failed to insert accelerator interconnect %q: %w", interconnectName, err)}
+	}
+	if alreadyExists {
+		return c.verifyExistingAcceleratorInterconnect(ctx, projectID, zone, interconnectName, slice)
+	}
+	// As with sub-slice ConfigureAcceleratorTopology, wait for the insert operation so that GCE rejections
+	// (e.g. instances still attached to a DEACTIVATING interconnect) surface synchronously as an
+	// OperationError and go through the standard retry-attempt/backoff path. The insert operation stays
+	// RUNNING while hardware slice formation is in progress, so a TimeoutError means formation is still
+	// ongoing; the reconciler then re-fetches the AcceleratorInterconnect to decide the real-time state.
+	if op != nil && op.Error != nil && len(op.Error.Errors) > 0 {
+		var details []util.GCEErrorDetail
+		for _, e := range op.Error.Errors {
+			if e != nil {
+				details = append(details, util.GCEErrorDetail{
+					Code:    e.Code,
+					Message: e.Message,
+				})
+			}
+		}
+		return &util.OperationError{
+			Err: &util.GCEOperationFailureError{
+				OperationName: op.Name,
+				Details:       details,
+			},
+		}
+	}
+	if op != nil && op.Name != "" {
+		if slice.Annotations == nil {
+			slice.Annotations = make(map[string]string)
+		}
+		slice.Annotations[util.SubsliceLastOpAnnotation] = op.Name
+		if op.Status != util.OperationDone {
+			if err := c.waitForOperationWithTimeout(ctx, projectID, zone, op.Name, c.GetZonalOperation, airInsertOpTimeout, airInsertPollInterval); err != nil {
+				var timeoutErr *util.TimeoutError
+				if !errors.As(err, &timeoutErr) {
+					delete(slice.Annotations, util.SubsliceLastOpAnnotation)
+				}
+				return &util.OperationError{Err: fmt.Errorf("failed waiting for accelerator interconnect insert operation %q: %w", op.Name, err)}
+			}
+		}
+	}
+	return nil
+}
+
+func (c *gceClientImpl) verifyExistingAcceleratorInterconnect(
+	ctx context.Context,
+	projectID, zone, interconnectName string,
+	slice *slicev1beta1.Slice,
+) error {
+	existing, err := c.GetAcceleratorInterconnect(ctx, projectID, zone, interconnectName)
+	if err != nil {
+		return &util.APICallError{
+			Err: fmt.Errorf("accelerator interconnect %q already exists, but failed to fetch it for verification: %w", interconnectName, err),
+		}
+	}
+	if existing == nil {
+		return &util.APICallError{
+			Err: fmt.Errorf("accelerator interconnect %q returned 409 on insert, but was not found on subsequent GET (likely finished deleting)", interconnectName),
+		}
+	}
+	expectedOwner := string(slice.UID)
+	if expectedOwner == "" || existing.Description != expectedOwner {
+		return &util.APICallError{
+			Err: fmt.Errorf("accelerator interconnect %q already exists with owner UID %q, expected %q", interconnectName, existing.Description, expectedOwner),
+		}
+	}
+	if existing.AcceleratorTopology != slice.Spec.Topology {
+		return &util.APICallError{
+			Err: fmt.Errorf("accelerator interconnect %q already exists with topology %q, expected %q", interconnectName, existing.AcceleratorTopology, slice.Spec.Topology),
+		}
+	}
+	if existing.Params != nil && existing.Params.CapacityPool != nil && len(existing.Params.CapacityPool.PartitionIds) > 0 {
+		gotPartitions := slices.Clone(existing.Params.CapacityPool.PartitionIds)
+		wantPartitions := slices.Clone(slice.Spec.PartitionIds)
+		slices.Sort(gotPartitions)
+		slices.Sort(wantPartitions)
+		if !slices.Equal(gotPartitions, wantPartitions) {
+			return &util.APICallError{
+				Err: fmt.Errorf("accelerator interconnect %q already exists with partitions %v, expected %v", interconnectName, existing.Params.CapacityPool.PartitionIds, slice.Spec.PartitionIds),
+			}
+		}
+	}
+	if existing.Status != nil && existing.Status.State == string(util.MMIGHealthStatusDeactivating) {
+		return &util.APICallError{
+			Err: fmt.Errorf("accelerator interconnect %q already exists and is currently %s", interconnectName, existing.Status.State),
+		}
+	}
+	return nil
+}
+
+func (c *gceClientImpl) DeleteAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string, uid types.UID, generation int64, retryAttempt int) error {
+	requestID := util.GenerateRequestID(uid, generation, "", util.DeleteOperation, retryAttempt)
+	apiCall := func() (*previewcompute.Operation, error) {
+		return c.computeService.DeleteAcceleratorInterconnect(ctx, projectID, zone, interconnectName, requestID)
+	}
+	_, err := util.RetryGCECall(ctx, apiCall, util.ResourceNotFound)
+	if err != nil {
+		return &util.APICallError{Err: fmt.Errorf("failed to delete accelerator interconnect %q: %w", interconnectName, err)}
+	}
+	return nil
+}
+
+func (c *gceClientImpl) GetAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string) (*previewcompute.AcceleratorInterconnect, error) {
+	apiCall := func() (*previewcompute.AcceleratorInterconnect, error) {
+		return c.computeService.GetAcceleratorInterconnect(ctx, projectID, zone, interconnectName)
+	}
+	air, err := util.RetryGCECall(ctx, apiCall, util.ResourceNotFound)
+	if err != nil {
+		return nil, &util.APICallError{Err: fmt.Errorf("failed to get accelerator interconnect %q: %w", interconnectName, err)}
+	}
+	return air, nil
+}
+
+func (c *gceClientImpl) QueryFormability(
+	ctx context.Context,
+	projectID, zone, igmName string,
+	subblocks []string,
+	allowedPartitions map[string]struct{},
+) (cache.AcceleratorTopologies, error) {
+	var zeroTopologies cache.AcceleratorTopologies
+	req := &previewcompute.QueryFormabilityRequest{
+		Subblocks: subblocks,
+	}
+	var allItems []*previewcompute.PartitionFormability
+	pageToken := ""
+
+	for {
+		currentToken := pageToken
+		apiCall := func() (*previewcompute.QueryFormabilityResponse, error) {
+			return c.computeService.QueryFormability(ctx, projectID, zone, req, currentToken)
+		}
+		resp, err := util.RetryGCECall(ctx, apiCall)
+		if err != nil {
+			return zeroTopologies, &util.APICallError{Err: fmt.Errorf("failed to query formability in zone %q: %w", zone, err)}
+		}
+		if resp == nil {
+			break
+		}
+		if len(resp.Items) > 0 {
+			allItems = append(allItems, resp.Items...)
+		}
+		if resp.NextPageToken == "" {
+			break
+		}
+		pageToken = resp.NextPageToken
+	}
+
+	topologiesInfo := make(map[string]cache.AcceleratorTopologyInfo)
+	for _, pf := range allItems {
+		if pf == nil {
+			continue
+		}
+		if pf.PartitionId == "" {
+			if pf.Subblock == "" && (pf.Status == nil || pf.Status.Error == nil) {
+				continue
+			}
+			errDetail := formatFormabilityError(pf.Status)
+			if errDetail == "" {
+				if pf.Status != nil && pf.Status.InstanceState != "" {
+					errDetail = fmt.Sprintf("missing partitionId (instanceState=%s)", pf.Status.InstanceState)
+				} else {
+					errDetail = "missing partitionId"
+				}
+			}
+			return zeroTopologies, &util.APICallError{
+				Err: fmt.Errorf("formability error for subblock %q in zone %q: %s", pf.Subblock, zone, errDetail),
+			}
+		}
+
+		if _, ok := allowedPartitions[pf.PartitionId]; !ok {
+			continue
+		}
+
+		if pf.Status != nil && pf.Status.Error != nil {
+			errDetail := formatFormabilityError(pf.Status)
+			if errDetail == "" {
+				errDetail = "unknown formability error"
+			}
+			return zeroTopologies, &util.APICallError{
+				Err: fmt.Errorf("formability error for partition %q (subblock %q) in zone %q: %s", pf.PartitionId, pf.Subblock, zone, errDetail),
+			}
+		}
+
+		topologiesInfo[pf.PartitionId] = buildAcceleratorTopologyInfo(pf)
+	}
+
+	return cache.AcceleratorTopologies{
+		MigName:        igmName,
+		TopologiesInfo: topologiesInfo,
+	}, nil
+}
+
+func buildAcceleratorTopologyInfo(pf *previewcompute.PartitionFormability) cache.AcceleratorTopologyInfo {
+	healthStatus := cache.MIGHealthStatusUnknown
+	var partState cache.MIGPartitionState
+	var sliceID string
+	var instancesHealth string
+
+	if pf.Status != nil {
+		switch pf.Status.InfrastructureHealth {
+		case services.AIRInfrastructureHealthHealthy:
+			healthStatus = cache.MIGHealthStatusHealthy
+		case services.AIRInfrastructureHealthDegraded:
+			healthStatus = cache.MIGHealthStatusDegraded
+		case services.AIRInfrastructureHealthUnhealthy:
+			healthStatus = cache.MIGHealthStatusUnhealthy
+		case services.AIRInfrastructureHealthUnspecified, "":
+			healthStatus = cache.MIGHealthStatusUnknown
+		default:
+			healthStatus = cache.MIGHealthStatusUnknown
+		}
+
+		instancesHealth = pf.Status.InstanceState
+		switch pf.Status.InstanceState {
+		case services.AIRInstanceStateRunning, "":
+			// Instances are running (or omitted); preserve mapped infrastructure health.
+		case services.AIRInstanceStateUnspecified:
+			if healthStatus != cache.MIGHealthStatusUnhealthy {
+				healthStatus = cache.MIGHealthStatusUnknown
+			}
+		case services.AIRInstanceStateNotReady:
+			healthStatus = cache.MIGHealthStatusUnhealthy
+		default:
+			healthStatus = cache.MIGHealthStatusUnhealthy
+		}
+
+		switch pf.Status.UsageState {
+		case services.AIRUsageStateInUse:
+			partState = cache.MIGPartitionStateActive
+		case services.AIRUsageStateFree:
+			partState = cache.MIGPartitionStateInactive
+		case services.AIRUsageStateUnspecified, "":
+			partState = ""
+		default:
+			partState = cache.MIGPartitionState(pf.Status.UsageState)
+		}
+
+		if pf.Status.AcceleratorInterconnect != "" {
+			parts := strings.Split(pf.Status.AcceleratorInterconnect, "/")
+			sliceID = parts[len(parts)-1]
+		}
+	}
+
+	return cache.AcceleratorTopologyInfo{
+		AcceleratorTopology:             pf.AcceleratorTopology,
+		AcceleratorTopologyHealthStatus: healthStatus,
+		AcceleratorTopologyState:        partState,
+		SliceID:                         sliceID,
+		InstancesHealth:                 instancesHealth,
+	}
+}
+
+func formatFormabilityError(status *previewcompute.PartitionFormabilityStatus) string {
+	if status == nil || status.Error == nil {
+		return ""
+	}
+	var details []string
+	for _, e := range status.Error.Errors {
+		if e == nil || (e.Code == "" && e.Message == "") {
+			continue
+		}
+		switch {
+		case e.Code != "" && e.Message != "":
+			details = append(details, fmt.Sprintf("%s: %s", e.Code, e.Message))
+		case e.Code != "":
+			details = append(details, e.Code)
+		default:
+			details = append(details, e.Message)
+		}
+	}
+	return strings.Join(details, "; ")
 }
