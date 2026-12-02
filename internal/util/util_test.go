@@ -21,17 +21,17 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	slicev1beta1 "slice-controller/api/v1beta1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	slicev1beta1 "slice-controller/api/v1beta1"
 
 	"github.com/stretchr/testify/assert"
-	"slice-controller/internal/metrics"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"slice-controller/internal/metrics"
 )
 
 func TestFindStateCondition(t *testing.T) {
@@ -670,5 +670,114 @@ func TestIsSubslice(t *testing.T) {
 				t.Errorf("IsSubslice() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProvisioningBackendConstants(t *testing.T) {
+	if ProvisioningBackendAnnotationKey != "accelerator.gke.io/provisioning-backend" {
+		t.Errorf("ProvisioningBackendAnnotationKey = %q, want %q", ProvisioningBackendAnnotationKey, "accelerator.gke.io/provisioning-backend")
+	}
+	if ProvisioningBackendDS != "dynamic-slicing" {
+		t.Errorf("ProvisioningBackendDS = %q, want %q", ProvisioningBackendDS, "dynamic-slicing")
+	}
+	if ProvisioningBackendAIR != "accelerator-interconnect-resource" {
+		t.Errorf("ProvisioningBackendAIR = %q, want %q", ProvisioningBackendAIR, "accelerator-interconnect-resource")
+	}
+}
+
+func TestIsAIRBackend(t *testing.T) {
+	testCases := []struct {
+		name  string
+		slice *slicev1beta1.Slice
+		want  bool
+	}{
+		{
+			name:  "nil slice",
+			slice: nil,
+			want:  false,
+		},
+		{
+			name: "slice with nil annotations",
+			slice: &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-slice"},
+			},
+			want: false,
+		},
+		{
+			name: "slice with GCE backend annotation",
+			slice: &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{ProvisioningBackendAnnotationKey: ProvisioningBackendDS},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "slice with AIR backend annotation",
+			slice: &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{ProvisioningBackendAnnotationKey: ProvisioningBackendAIR},
+				},
+			},
+			want: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := IsAIRBackend(tc.slice)
+			if got != tc.want {
+				t.Errorf("IsAIRBackend() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAirInsertResourceName(t *testing.T) {
+	got1 := AirInsertResourceName("4x4x8", []string{"part-b", "part-a"})
+	got2 := AirInsertResourceName("4x4x8", []string{"part-a", "part-b"})
+	if got1 != "4x4x8|part-a,part-b" || got1 != got2 {
+		t.Errorf("AirInsertResourceName() = %q, want %q", got1, "4x4x8|part-a,part-b")
+	}
+}
+
+func TestGetAIRInterconnectIdentity(t *testing.T) {
+	if _, _, err := GetAIRInterconnectIdentity(nil); err == nil {
+		t.Fatal("expected error for nil slice")
+	}
+	if HasAIRInterconnectAnnotations(nil) {
+		t.Fatal("expected HasAIRInterconnectAnnotations(nil) to be false")
+	}
+
+	missingZone := &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "air-slice",
+			Annotations: map[string]string{
+				AIRInterconnectNameAnnotationKey: "air-slice-12345678",
+			},
+		},
+	}
+	if !HasAIRInterconnectAnnotations(missingZone) {
+		t.Fatal("expected HasAIRInterconnectAnnotations to be true when interconnect-name is set")
+	}
+	if _, _, err := GetAIRInterconnectIdentity(missingZone); err == nil {
+		t.Fatal("expected error when interconnect-zone annotation is missing")
+	}
+
+	valid := &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "air-slice",
+			Annotations: map[string]string{
+				AIRInterconnectNameAnnotationKey: "air-slice-12345678",
+				AIRInterconnectZoneAnnotationKey: "us-east1-b",
+			},
+		},
+	}
+	name, zone, err := GetAIRInterconnectIdentity(valid)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if name != "air-slice-12345678" || zone != "us-east1-b" {
+		t.Fatalf("GetAIRInterconnectIdentity() = (%q, %q), want (%q, %q)", name, zone, "air-slice-12345678", "us-east1-b")
 	}
 }

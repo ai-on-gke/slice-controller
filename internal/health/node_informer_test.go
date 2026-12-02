@@ -243,11 +243,44 @@ func TestNodeInformer_Handlers(t *testing.T) {
 		node := makeValidNode("node-1")
 
 		// Gomock expectation
-		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "test-reservation", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
+		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "", "test-reservation", "", "", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
 
 		handlers.AddFunc(node)
 
 		hash, exists := ni.processedNodes.Load("node-1")
+		assert.True(t, exists)
+		expectedHash, err := ni.computeNodeHash(node)
+		assert.NoError(t, err)
+		assert.Equal(t, expectedHash, hash)
+	})
+
+	t.Run("Add and Update: Extracts Reservation Subblock Labels", func(t *testing.T) {
+		f := setupTest(t)
+		defer f.ctrl.Finish()
+		ni, handlers := getInformer(t, f)
+		node := makeValidNode("node-air")
+		node.Labels[ReservationProjectLabel] = "test-reservation-project"
+		node.Labels[ReservationNameLabel] = "air-test"
+		node.Labels[ReservationBlocksLabel] = "air-test-block-0001"
+		node.Labels[ReservationSubblocksLabel] = "air-test-block-0001-subblock-0001"
+
+		f.mockRC.EXPECT().UpdateNodeInfo(
+			"mig-url-123",
+			"node-air",
+			"test-reservation-project",
+			"air-test",
+			"air-test-block-0001",
+			"air-test-block-0001-subblock-0001",
+			"test-block",
+			gomock.Any(),
+			gomock.Any(),
+			false,
+			gomock.Any(),
+		).Return(nil)
+
+		handlers.AddFunc(node)
+
+		hash, exists := ni.processedNodes.Load("node-air")
 		assert.True(t, exists)
 		expectedHash, err := ni.computeNodeHash(node)
 		assert.NoError(t, err)
@@ -267,7 +300,7 @@ func TestNodeInformer_Handlers(t *testing.T) {
 		ni.processedNodes.Store("node-1", oldHash)
 
 		// Gomock expectation
-		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "test-reservation", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
+		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "", "test-reservation", "", "", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
 
 		handlers.UpdateFunc(oldNode, newNode)
 

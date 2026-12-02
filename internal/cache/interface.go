@@ -87,7 +87,7 @@ type SliceRelationalCache interface {
 // NodeInformerRelationalCacheInterface defines the methods we need from the relational cache.
 // This allows for mocking in tests.
 type NodeInformerRelationalCacheInterface interface {
-	UpdateNodeInfo(migURL, nodeName, reservationName, reservationBlockID, nodePoolName string, partitions map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error
+	UpdateNodeInfo(migURL, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName string, partitions map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error
 	DeleteNodeAndCleanUpMIG(nodeName string) (bool, error)
 }
 
@@ -163,4 +163,5 @@ type ReconcilerHealthCacheInterface interface {
 	GetMIGHealth(url string) (TimestampedHealth[MIGHealthStatus], bool)
 	GetMIGPartitionsStatus(url string) (map[string]AcceleratorTopologyInfo, bool)
 	GetMMIGHealth(url string) (TimestampedHealth[MMIGHealthStatus], bool)
+	GetAllMMIGKeys() map[string]struct{}
 }

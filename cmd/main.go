@@ -23,6 +23,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -130,6 +131,10 @@ func main() {
 	var workQueueBurst int
 	var enableSliceUpdate bool
 	var supportSubsliceUpdate bool
+	var useAcceleratorInterconnectResource bool
+	var airReactivationMode string
+	var controllerUsername string
+	var supportedAirAccelerators string
 
 	cloudConfig := flag.String("cloud-config", "/etc/gce.conf",
 		"The path to the cloud provider configuration file. Empty string for no configuration file.")
@@ -201,6 +206,14 @@ func main() {
 		"Enable slice update logic.")
 	flag.BoolVar(&supportSubsliceUpdate, "support-subslice-update", false,
 		"Enable sub-slice update logic.")
+	flag.BoolVar(&useAcceleratorInterconnectResource, "use-accelerator-interconnect-resource", false,
+		"Use GCE AcceleratorInterconnect Resource (AIR) APIs for supported TPU accelerator types.")
+	flag.StringVar(&supportedAirAccelerators, "supported-air-accelerators", "tpu7x",
+		"Comma-separated list of TPU accelerator types to manage via GCE AcceleratorInterconnect Resource (AIR) APIs.")
+	flag.StringVar(&controllerUsername, "controller-username", "system:slice-controller",
+		"The user the controller authenticates to the API server as; only it may set the provisioning-backend annotation.")
+	flag.StringVar(&airReactivationMode, "air-reactivation-mode", services.AIRReactivationModeManual,
+		"ReactivationMode set on new GCE AcceleratorInterconnects (AIR), e.g. MANUAL. Passed through to GCE.")
 
 	if err := flag.Set("logtostderr", "true"); err != nil {
 		setupLog.Error(err, "failed to set logtostderr flag")
@@ -441,7 +454,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	gceHelper := gcehelper.NewClient(computeService, enableHighGCEConcurrency, enableSubSlicing)
+	gceHelper := gcehelper.NewClient(computeService, enableHighGCEConcurrency, enableSubSlicing,
+		gcehelper.WithAIRReactivationMode(airReactivationMode))
+
+	supportedAirAcceleratorsMap := make(map[string]bool)
+	for _, acc := range strings.Split(supportedAirAccelerators, ",") {
+		acc = strings.TrimSpace(acc)
+		if acc != "" {
+			supportedAirAcceleratorsMap[acc] = true
+		}
+	}
 
 	if healthMonitorEnabled {
 		monitor, err := health.NewMonitor(
@@ -462,6 +484,8 @@ func main() {
 			setupLog.Error(err, "unable to create health monitor")
 			os.Exit(1)
 		}
+		monitor.WithAIRSupport(useAcceleratorInterconnectResource).
+			WithSupportedAIRAccelerators(supportedAirAcceleratorsMap)
 
 		if err := mgr.Add(monitor); err != nil {
 			setupLog.Error(err, "unable to add health monitor to manager")
@@ -494,36 +518,41 @@ func main() {
 	}
 
 	if err = (&controller.SliceReconciler{
-		Client:                            mgrClient,
-		Scheme:                            mgr.GetScheme(),
-		ProjectNumber:                     projectNumber,
-		Location:                          location,
-		Region:                            region,
-		ClusterName:                       clusterName,
-		ClusterHash:                       clusterHash,
-		ComputeService:                    computeService,
-		KubeHelper:                        kubeHelper,
-		GCEHelper:                         gceHelper,
-		SliceEngine:                       action.NewEngine(),
-		RelationalCache:                   relationalCache,
-		EnableHighGCEConcurrency:          enableHighGCEConcurrency,
-		EnableHighNodeLabelingConcurrency: enableHighNodeLablingConcurrency,
-		MetricsExporter:                   metricsExporter,
-		EnableLinkedRunner:                enableLinkedRunner,
-		EnableSliceUpdate:                 enableSliceUpdate,
-		MinRetryDelay:                     minRetryDelay,
-		MaxRetryDelay:                     maxRetryDelay,
-		WorkQueueRateLimit:                workQueueRateLimit,
-		WorkQueueBurst:                    workQueueBurst,
-		EnableSubSlicing:                  enableSubSlicing,
-		SupportSubsliceUpdate:             supportSubsliceUpdate,
+		Client:                             mgrClient,
+		Scheme:                             mgr.GetScheme(),
+		ProjectNumber:                      projectNumber,
+		Location:                           location,
+		Region:                             region,
+		ClusterName:                        clusterName,
+		ClusterHash:                        clusterHash,
+		ComputeService:                     computeService,
+		KubeHelper:                         kubeHelper,
+		GCEHelper:                          gceHelper,
+		SliceEngine:                        action.NewEngine(),
+		RelationalCache:                    relationalCache,
+		EnableHighGCEConcurrency:           enableHighGCEConcurrency,
+		EnableHighNodeLabelingConcurrency:  enableHighNodeLablingConcurrency,
+		MetricsExporter:                    metricsExporter,
+		EnableLinkedRunner:                 enableLinkedRunner,
+		EnableSliceUpdate:                  enableSliceUpdate,
+		MinRetryDelay:                      minRetryDelay,
+		MaxRetryDelay:                      maxRetryDelay,
+		WorkQueueRateLimit:                 workQueueRateLimit,
+		WorkQueueBurst:                     workQueueBurst,
+		EnableSubSlicing:                   enableSubSlicing,
+		SupportSubsliceUpdate:              supportSubsliceUpdate,
+		UseAcceleratorInterconnectResource: useAcceleratorInterconnectResource,
+		SupportedAIRAccelerators:           supportedAirAcceleratorsMap,
+		AIRReactivationMode:                airReactivationMode,
 	}).SetupWithManager(mgr, sliceReconcilerWorkerCount); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Slice")
 		os.Exit(1)
 	}
 
 	if webhookServer != nil {
-		if err = webhookslicev1beta1.SetupSliceWebhookWithManager(mgr, enableSliceUpdate, supportSubsliceUpdate); err != nil {
+		if err = webhookslicev1beta1.SetupSliceWebhookWithManager(
+			mgr, enableSliceUpdate, supportSubsliceUpdate, controllerUsername,
+		); err != nil {
 			setupLog.Error(err, "unable to create webhook", "webhook", "Slice")
 			os.Exit(1)
 		}

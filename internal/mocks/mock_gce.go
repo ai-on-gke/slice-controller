@@ -23,9 +23,10 @@ import (
 	reflect "reflect"
 
 	gomock "github.com/golang/mock/gomock"
-	betacompute "google.golang.org/api/compute/v0.beta"
-	v0_beta "google.golang.org/api/compute/v0.beta"
+	compute "google.golang.org/api/compute/v0.alpha"
+	compute0 "google.golang.org/api/compute/v0.beta"
 	compute1 "google.golang.org/api/compute/v1"
+	compute2 "google.golang.org/api/compute/v1.preview"
 	googleapi "google.golang.org/api/googleapi"
 )
 
@@ -95,14 +96,14 @@ func (m *MockComputeCallAlpha) EXPECT() *MockComputeCallAlphaMockRecorder {
 }
 
 // Do mocks base method.
-func (m *MockComputeCallAlpha) Do(opts ...googleapi.CallOption) (*betacompute.Operation, error) {
+func (m *MockComputeCallAlpha) Do(opts ...googleapi.CallOption) (*compute.Operation, error) {
 	m.ctrl.T.Helper()
 	varargs := []interface{}{}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
 	ret := m.ctrl.Call(m, "Do", varargs...)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -137,10 +138,10 @@ func (m *MockComputeServiceInterface) EXPECT() *MockComputeServiceInterfaceMockR
 }
 
 // ConfigureAcceleratorTopology mocks base method.
-func (m *MockComputeServiceInterface) ConfigureAcceleratorTopology(ctx context.Context, projectID, zone, igmName string, req *betacompute.InstanceGroupManagersConfigureAcceleratorTopologiesRequest, requestId string) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) ConfigureAcceleratorTopology(ctx context.Context, projectID, zone, igmName string, req *compute0.InstanceGroupManagersConfigureAcceleratorTopologiesRequest, requestId string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ConfigureAcceleratorTopology", ctx, projectID, zone, igmName, req, requestId)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -152,10 +153,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) ConfigureAcceleratorTopology(
 }
 
 // CreateMMIG mocks base method.
-func (m *MockComputeServiceInterface) CreateMMIG(project, region string, mmig *betacompute.MultiMig) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) CreateMMIG(project, region string, mmig *compute0.MultiMig) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "CreateMMIG", project, region, mmig)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -167,10 +168,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) CreateMMIG(project, region, m
 }
 
 // CreateResourcePolicy mocks base method.
-func (m *MockComputeServiceInterface) CreateResourcePolicy(projectID, region string, policy *betacompute.ResourcePolicy) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) CreateResourcePolicy(projectID, region string, policy *compute0.ResourcePolicy) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "CreateResourcePolicy", projectID, region, policy)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -181,11 +182,26 @@ func (mr *MockComputeServiceInterfaceMockRecorder) CreateResourcePolicy(projectI
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateResourcePolicy", reflect.TypeOf((*MockComputeServiceInterface)(nil).CreateResourcePolicy), projectID, region, policy)
 }
 
+// DeleteAcceleratorInterconnect mocks base method.
+func (m *MockComputeServiceInterface) DeleteAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName, requestID string) (*compute2.Operation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAcceleratorInterconnect", ctx, projectID, zone, interconnectName, requestID)
+	ret0, _ := ret[0].(*compute2.Operation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteAcceleratorInterconnect indicates an expected call of DeleteAcceleratorInterconnect.
+func (mr *MockComputeServiceInterfaceMockRecorder) DeleteAcceleratorInterconnect(ctx, projectID, zone, interconnectName, requestID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAcceleratorInterconnect", reflect.TypeOf((*MockComputeServiceInterface)(nil).DeleteAcceleratorInterconnect), ctx, projectID, zone, interconnectName, requestID)
+}
+
 // DeleteMMIG mocks base method.
-func (m *MockComputeServiceInterface) DeleteMMIG(project, region, mmigName string) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) DeleteMMIG(project, region, mmigName string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteMMIG", project, region, mmigName)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -197,10 +213,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) DeleteMMIG(project, region, m
 }
 
 // DeleteResourcePolicy mocks base method.
-func (m *MockComputeServiceInterface) DeleteResourcePolicy(projectID, region, policyName string) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) DeleteResourcePolicy(projectID, region, policyName string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteResourcePolicy", projectID, region, policyName)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -211,11 +227,26 @@ func (mr *MockComputeServiceInterfaceMockRecorder) DeleteResourcePolicy(projectI
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteResourcePolicy", reflect.TypeOf((*MockComputeServiceInterface)(nil).DeleteResourcePolicy), projectID, region, policyName)
 }
 
+// GetAcceleratorInterconnect mocks base method.
+func (m *MockComputeServiceInterface) GetAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string) (*compute2.AcceleratorInterconnect, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAcceleratorInterconnect", ctx, projectID, zone, interconnectName)
+	ret0, _ := ret[0].(*compute2.AcceleratorInterconnect)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAcceleratorInterconnect indicates an expected call of GetAcceleratorInterconnect.
+func (mr *MockComputeServiceInterfaceMockRecorder) GetAcceleratorInterconnect(ctx, projectID, zone, interconnectName interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAcceleratorInterconnect", reflect.TypeOf((*MockComputeServiceInterface)(nil).GetAcceleratorInterconnect), ctx, projectID, zone, interconnectName)
+}
+
 // GetAvailableAcceleratorTopologies mocks base method.
-func (m *MockComputeServiceInterface) GetAvailableAcceleratorTopologies(projectID, zone, igmName string) (*betacompute.InstanceGroupManagersGetAvailableAcceleratorTopologiesResponse, error) {
+func (m *MockComputeServiceInterface) GetAvailableAcceleratorTopologies(projectID, zone, igmName string) (*compute0.InstanceGroupManagersGetAvailableAcceleratorTopologiesResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetAvailableAcceleratorTopologies", projectID, zone, igmName)
-	ret0, _ := ret[0].(*betacompute.InstanceGroupManagersGetAvailableAcceleratorTopologiesResponse)
+	ret0, _ := ret[0].(*compute0.InstanceGroupManagersGetAvailableAcceleratorTopologiesResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -227,10 +258,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) GetAvailableAcceleratorTopolo
 }
 
 // GetInstanceGroupManager mocks base method.
-func (m *MockComputeServiceInterface) GetInstanceGroupManager(projectID, region, igmName string) (*betacompute.InstanceGroupManager, error) {
+func (m *MockComputeServiceInterface) GetInstanceGroupManager(projectID, region, igmName string) (*compute0.InstanceGroupManager, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetInstanceGroupManager", projectID, region, igmName)
-	ret0, _ := ret[0].(*betacompute.InstanceGroupManager)
+	ret0, _ := ret[0].(*compute0.InstanceGroupManager)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -242,10 +273,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) GetInstanceGroupManager(proje
 }
 
 // GetMMIG mocks base method.
-func (m *MockComputeServiceInterface) GetMMIG(project, region, mmigName string) (*betacompute.MultiMig, error) {
+func (m *MockComputeServiceInterface) GetMMIG(project, region, mmigName string) (*compute0.MultiMig, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetMMIG", project, region, mmigName)
-	ret0, _ := ret[0].(*betacompute.MultiMig)
+	ret0, _ := ret[0].(*compute0.MultiMig)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -257,10 +288,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) GetMMIG(project, region, mmig
 }
 
 // GetRegionalOperation mocks base method.
-func (m *MockComputeServiceInterface) GetRegionalOperation(ctx context.Context, project, region, operationName string) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) GetRegionalOperation(ctx context.Context, project, region, operationName string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetRegionalOperation", ctx, project, region, operationName)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -272,10 +303,10 @@ func (mr *MockComputeServiceInterfaceMockRecorder) GetRegionalOperation(ctx, pro
 }
 
 // GetZonalOperation mocks base method.
-func (m *MockComputeServiceInterface) GetZonalOperation(ctx context.Context, project, zone, operationName string) (*betacompute.Operation, error) {
+func (m *MockComputeServiceInterface) GetZonalOperation(ctx context.Context, project, zone, operationName string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetZonalOperation", ctx, project, zone, operationName)
-	ret0, _ := ret[0].(*betacompute.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -286,32 +317,62 @@ func (mr *MockComputeServiceInterfaceMockRecorder) GetZonalOperation(ctx, projec
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetZonalOperation", reflect.TypeOf((*MockComputeServiceInterface)(nil).GetZonalOperation), ctx, project, zone, operationName)
 }
 
+// InsertAcceleratorInterconnect mocks base method.
+func (m *MockComputeServiceInterface) InsertAcceleratorInterconnect(ctx context.Context, projectID, zone string, req *compute2.AcceleratorInterconnectsInsertRequest, requestID string) (*compute2.Operation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertAcceleratorInterconnect", ctx, projectID, zone, req, requestID)
+	ret0, _ := ret[0].(*compute2.Operation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertAcceleratorInterconnect indicates an expected call of InsertAcceleratorInterconnect.
+func (mr *MockComputeServiceInterfaceMockRecorder) InsertAcceleratorInterconnect(ctx, projectID, zone, req, requestID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAcceleratorInterconnect", reflect.TypeOf((*MockComputeServiceInterface)(nil).InsertAcceleratorInterconnect), ctx, projectID, zone, req, requestID)
+}
+
 // ListMultiMigMembers mocks base method.
-func (m *MockComputeServiceInterface) ListMultiMigMembers(ctx context.Context, project, region, mmigName, pageToken string) (*v0_beta.MultiMigMemberList, error) {
+func (m *MockComputeServiceInterface) ListMultiMigMembers(ctx context.Context, project, region, mmigName, pageToken string) (*compute0.MultiMigMemberList, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ListMultiMigMembers", ctx, project, region, mmigName, pageToken)
-	ret0, _ := ret[0].(*v0_beta.MultiMigMemberList)
+	ret0, _ := ret[0].(*compute0.MultiMigMemberList)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListMultiMigMembers indicates an expected call of ListMultiMigMembers.
-func (mr *MockComputeServiceInterfaceMockRecorder) ListMultiMigMembers(ctx, project, region, mmigName, pageToken any) *gomock.Call {
+func (mr *MockComputeServiceInterfaceMockRecorder) ListMultiMigMembers(ctx, project, region, mmigName, pageToken interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListMultiMigMembers", reflect.TypeOf((*MockComputeServiceInterface)(nil).ListMultiMigMembers), ctx, project, region, mmigName, pageToken)
 }
 
 // PatchInstanceGroupManager mocks base method.
-func (m *MockComputeServiceInterface) PatchInstanceGroupManager(ctx context.Context, projectID, zone, igmName string, igmResource *v0_beta.InstanceGroupManager, requestID string) (*v0_beta.Operation, error) {
+func (m *MockComputeServiceInterface) PatchInstanceGroupManager(ctx context.Context, projectID, zone, igmName string, igmResource *compute0.InstanceGroupManager, requestID string) (*compute0.Operation, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "PatchInstanceGroupManager", ctx, projectID, zone, igmName, igmResource, requestID)
-	ret0, _ := ret[0].(*v0_beta.Operation)
+	ret0, _ := ret[0].(*compute0.Operation)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // PatchInstanceGroupManager indicates an expected call of PatchInstanceGroupManager.
-func (mr *MockComputeServiceInterfaceMockRecorder) PatchInstanceGroupManager(ctx, projectID, zone, igmName, igmResource, requestID any) *gomock.Call {
+func (mr *MockComputeServiceInterfaceMockRecorder) PatchInstanceGroupManager(ctx, projectID, zone, igmName, igmResource, requestID interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchInstanceGroupManager", reflect.TypeOf((*MockComputeServiceInterface)(nil).PatchInstanceGroupManager), ctx, projectID, zone, igmName, igmResource, requestID)
+}
+
+// QueryFormability mocks base method.
+func (m *MockComputeServiceInterface) QueryFormability(ctx context.Context, projectID, zone string, req *compute2.QueryFormabilityRequest, pageToken string) (*compute2.QueryFormabilityResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "QueryFormability", ctx, projectID, zone, req, pageToken)
+	ret0, _ := ret[0].(*compute2.QueryFormabilityResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// QueryFormability indicates an expected call of QueryFormability.
+func (mr *MockComputeServiceInterfaceMockRecorder) QueryFormability(ctx, projectID, zone, req, pageToken interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QueryFormability", reflect.TypeOf((*MockComputeServiceInterface)(nil).QueryFormability), ctx, projectID, zone, req, pageToken)
 }

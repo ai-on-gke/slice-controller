@@ -22,11 +22,11 @@ import (
 	"sync"
 	"time"
 
-	internalCache "slice-controller/internal/cache"
-	"slice-controller/internal/util"
 	"k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	internalCache "slice-controller/internal/cache"
+	"slice-controller/internal/util"
 
 	logr "github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
@@ -41,12 +41,20 @@ const (
 	ProvisionOnly               = "PROVISION_ONLY"
 	TpuAcceleratorLabel         = "cloud.google.com/gke-tpu-accelerator"
 	TpuV7XAcceleratorLabelValue = "tpu7x"
+	TpuV6EAcceleratorLabelValue = "tpu-v6e-slice"
+	TpuV7AcceleratorLabelValue  = "tpu7"
 
 	// Labels used for preflight checks.
 	// NodePoolLabel is the label key for the GKE node pool name.
 	NodePoolLabel = "cloud.google.com/gke-nodepool"
+	// Reservation Project that owns the reservation.
+	ReservationProjectLabel = "cloud.google.com/reservation-project"
 	// Reservation Name that the node pool is associated with.
 	ReservationNameLabel = "cloud.google.com/reservation-name"
+	// Reservation Block name within the reservation.
+	ReservationBlocksLabel = "cloud.google.com/reservation-blocks"
+	// Reservation Subblock name within the reservation block.
+	ReservationSubblocksLabel = "cloud.google.com/reservation-subblocks"
 	// Reservation Block Hash ID that the node pool is associated with.
 	ReservationBlockIDLabel = "cloud.google.com/gce-topology-block"
 )
@@ -419,14 +427,29 @@ func (ni *NodeInformer) UpdateNodeInRelationalCache(ctx context.Context, node *c
 	if migURL == "" {
 		return fmt.Errorf("MIG annotation is empty for node %s", node.Name)
 	}
+	reservationProject := node.Labels[ReservationProjectLabel]
 	reservationName := node.Labels[ReservationNameLabel]
+	reservationBlock := node.Labels[ReservationBlocksLabel]
+	reservationSubblock := node.Labels[ReservationSubblocksLabel]
 	reservationBlockID := node.Labels[ReservationBlockIDLabel]
 	nodePoolName := node.Labels[NodePoolLabel]
 	uniqueTopologyPartitionIds := ni.extractTopologyUniquePartitionIds(node)
 	isLinkedRunnerControlNode := ni.enableLinkedRunner && util.IsLinkedRunnerControlNode(node)
 	acceleratorType := node.Labels[util.TpuAcceleratorLabel]
 
-	if err := ni.relationalCache.UpdateNodeInfo(migURL, node.Name, reservationName, reservationBlockID, nodePoolName, uniqueTopologyPartitionIds, isLinkedRunnerControlNode, acceleratorType); err != nil {
+	if err := ni.relationalCache.UpdateNodeInfo(
+		migURL,
+		node.Name,
+		reservationProject,
+		reservationName,
+		reservationBlock,
+		reservationSubblock,
+		reservationBlockID,
+		nodePoolName,
+		uniqueTopologyPartitionIds,
+		isLinkedRunnerControlNode,
+		acceleratorType,
+	); err != nil {
 		log.FromContext(ctx).WithValues("node", node.Name).Error(err, "Failed to update node info in relational cache", "migURL", migURL)
 		return fmt.Errorf("failed to update node info in relational cache: %v", err)
 	}
@@ -532,6 +555,12 @@ func (ni *NodeInformer) computeNodeHash(node *corev1.Node) (string, error) {
 	for _, topology := range requiredTopologies {
 		if ids, exists := topologyUniquePartitionIds[topology]; exists {
 			parts = append(parts, ids...)
+		}
+	}
+
+	for _, labelKey := range []string{ReservationProjectLabel, ReservationBlocksLabel, ReservationSubblocksLabel} {
+		if val := node.Labels[labelKey]; val != "" {
+			parts = append(parts, labelKey+"="+val)
 		}
 	}
 

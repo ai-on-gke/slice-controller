@@ -4,6 +4,12 @@
       "scopes": {
         "https://www.googleapis.com/auth/cloud-platform": {
           "description": "See, edit, configure, and delete your Google Cloud data and see the email address for your Google Account."
+        },
+        "https://www.googleapis.com/auth/container": {
+          "description": "See, edit, configure, and delete your Google Kubernetes Engine data and see the email address for your Google Account"
+        },
+        "https://www.googleapis.com/auth/container.read-only": {
+          "description": "See your Google Kubernetes Engine data and the email address of your Google Account"
         }
       }
     }
@@ -149,7 +155,9 @@
                     "$ref": "ListUsableSubnetworksResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 }
               }
@@ -192,7 +200,9 @@
                 "$ref": "ServerConfig"
               },
               "scopes": [
-                "https://www.googleapis.com/auth/cloud-platform"
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/container",
+                "https://www.googleapis.com/auth/container.read-only"
               ]
             },
             "list": {
@@ -217,7 +227,8 @@
                 "$ref": "ListLocationsResponse"
               },
               "scopes": [
-                "https://www.googleapis.com/auth/cloud-platform"
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/container"
               ]
             }
           },
@@ -246,7 +257,9 @@
                     "$ref": "CheckAutopilotCompatibilityResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "completeControlPlaneUpgrade": {
@@ -274,7 +287,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "completeIpRotation": {
@@ -302,7 +316,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "create": {
@@ -330,7 +345,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "delete": {
@@ -373,7 +389,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "fetchClusterUpgradeInfo": {
@@ -403,7 +420,9 @@
                     "$ref": "ClusterUpgradeInfo"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "get": {
@@ -446,7 +465,9 @@
                     "$ref": "Cluster"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "getJwks": {
@@ -505,7 +526,9 @@
                     "$ref": "ListClustersResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "setAddons": {
@@ -533,7 +556,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setLegacyAbac": {
@@ -561,7 +585,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setLocations": {
@@ -590,7 +615,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setLogging": {
@@ -618,7 +644,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setMaintenancePolicy": {
@@ -646,7 +673,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setMasterAuth": {
@@ -674,7 +702,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setMonitoring": {
@@ -702,7 +731,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setNetworkPolicy": {
@@ -730,7 +760,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setResourceLabels": {
@@ -758,7 +789,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "startIpRotation": {
@@ -786,7 +818,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "update": {
@@ -814,7 +847,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "updateMaster": {
@@ -842,7 +876,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 }
               },
@@ -874,7 +909,8 @@
                         "$ref": "Empty"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "create": {
@@ -902,7 +938,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "delete": {
@@ -951,11 +988,12 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "fetchNodePoolUpgradeInfo": {
-                      "description": "Fetch upgrade information of a specific nodepool.",
+                      "description": "Fetch upgrade information of a specific node pool.",
                       "flatPath": "v1beta1/projects/{projectsId}/locations/{locationsId}/clusters/{clustersId}/nodePools/{nodePoolsId}:fetchNodePoolUpgradeInfo",
                       "httpMethod": "GET",
                       "id": "container.projects.locations.clusters.nodePools.fetchNodePoolUpgradeInfo",
@@ -964,7 +1002,7 @@
                       ],
                       "parameters": {
                         "name": {
-                          "description": "Required. The name (project, location, cluster, nodepool) of the nodepool to get. Specified in the format `projects/*/locations/*/clusters/*/nodePools/*` or `projects/*/zones/*/clusters/*/nodePools/*`.",
+                          "description": "Required. The name (project, location, cluster, node pool) of the node pool to get. Specified in the format `projects/*/locations/*/clusters/*/nodePools/*` or `projects/*/zones/*/clusters/*/nodePools/*`.",
                           "location": "path",
                           "pattern": "^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$",
                           "required": true,
@@ -981,7 +1019,9 @@
                         "$ref": "NodePoolUpgradeInfo"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "get": {
@@ -1030,7 +1070,9 @@
                         "$ref": "NodePool"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "list": {
@@ -1073,7 +1115,9 @@
                         "$ref": "ListNodePoolsResponse"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "rollback": {
@@ -1101,7 +1145,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "setAutoscaling": {
@@ -1129,7 +1174,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "setManagement": {
@@ -1157,7 +1203,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "setSize": {
@@ -1185,7 +1232,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "update": {
@@ -1213,7 +1261,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     }
                   }
@@ -1273,7 +1322,8 @@
                     "$ref": "Empty"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "get": {
@@ -1316,7 +1366,9 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "list": {
@@ -1353,7 +1405,9 @@
                     "$ref": "ListOperationsResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 }
               }
@@ -1395,7 +1449,9 @@
                 "$ref": "ServerConfig"
               },
               "scopes": [
-                "https://www.googleapis.com/auth/cloud-platform"
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/container",
+                "https://www.googleapis.com/auth/container.read-only"
               ]
             }
           },
@@ -1440,7 +1496,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "completeControlPlaneUpgrade": {
@@ -1468,7 +1525,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "completeIpRotation": {
@@ -1509,7 +1567,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "create": {
@@ -1543,7 +1602,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "delete": {
@@ -1586,7 +1646,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "fetchClusterUpgradeInfo": {
@@ -1616,7 +1677,9 @@
                     "$ref": "ClusterUpgradeInfo"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "get": {
@@ -1659,7 +1722,9 @@
                     "$ref": "Cluster"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "legacyAbac": {
@@ -1700,7 +1765,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "list": {
@@ -1736,7 +1802,9 @@
                     "$ref": "ListClustersResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "locations": {
@@ -1778,7 +1846,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "logging": {
@@ -1819,7 +1888,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "master": {
@@ -1860,7 +1930,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "monitoring": {
@@ -1901,7 +1972,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "resourceLabels": {
@@ -1942,7 +2014,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setMaintenancePolicy": {
@@ -1983,7 +2056,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setMasterAuth": {
@@ -2024,7 +2098,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "setNetworkPolicy": {
@@ -2065,7 +2140,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "startIpRotation": {
@@ -2106,7 +2182,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "update": {
@@ -2147,7 +2224,8 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 }
               },
@@ -2199,7 +2277,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "create": {
@@ -2240,7 +2319,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "delete": {
@@ -2290,11 +2370,12 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "fetchNodePoolUpgradeInfo": {
-                      "description": "Fetch upgrade information of a specific nodepool.",
+                      "description": "Fetch upgrade information of a specific node pool.",
                       "flatPath": "v1beta1/projects/{projectsId}/zones/{zonesId}/clusters/{clustersId}/nodePools/{nodePoolsId}:fetchNodePoolUpgradeInfo",
                       "httpMethod": "GET",
                       "id": "container.projects.zones.clusters.nodePools.fetchNodePoolUpgradeInfo",
@@ -2303,7 +2384,7 @@
                       ],
                       "parameters": {
                         "name": {
-                          "description": "Required. The name (project, location, cluster, nodepool) of the nodepool to get. Specified in the format `projects/*/locations/*/clusters/*/nodePools/*` or `projects/*/zones/*/clusters/*/nodePools/*`.",
+                          "description": "Required. The name (project, location, cluster, node pool) of the node pool to get. Specified in the format `projects/*/locations/*/clusters/*/nodePools/*` or `projects/*/zones/*/clusters/*/nodePools/*`.",
                           "location": "path",
                           "pattern": "^projects/[^/]+/zones/[^/]+/clusters/[^/]+/nodePools/[^/]+$",
                           "required": true,
@@ -2320,7 +2401,9 @@
                         "$ref": "NodePoolUpgradeInfo"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "get": {
@@ -2370,7 +2453,9 @@
                         "$ref": "NodePool"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "list": {
@@ -2413,7 +2498,9 @@
                         "$ref": "ListNodePoolsResponse"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container",
+                        "https://www.googleapis.com/auth/container.read-only"
                       ]
                     },
                     "rollback": {
@@ -2461,7 +2548,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "setManagement": {
@@ -2509,7 +2597,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "setSize": {
@@ -2557,7 +2646,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     },
                     "update": {
@@ -2605,7 +2695,8 @@
                         "$ref": "Operation"
                       },
                       "scopes": [
-                        "https://www.googleapis.com/auth/cloud-platform"
+                        "https://www.googleapis.com/auth/cloud-platform",
+                        "https://www.googleapis.com/auth/container"
                       ]
                     }
                   }
@@ -2652,7 +2743,8 @@
                     "$ref": "Empty"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container"
                   ]
                 },
                 "get": {
@@ -2695,7 +2787,9 @@
                     "$ref": "Operation"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 },
                 "list": {
@@ -2731,7 +2825,9 @@
                     "$ref": "ListOperationsResponse"
                   },
                   "scopes": [
-                    "https://www.googleapis.com/auth/cloud-platform"
+                    "https://www.googleapis.com/auth/cloud-platform",
+                    "https://www.googleapis.com/auth/container",
+                    "https://www.googleapis.com/auth/container.read-only"
                   ]
                 }
               }
@@ -2741,7 +2837,7 @@
       }
     }
   },
-  "revision": "20260209",
+  "revision": "20260922",
   "rootUrl": "https://container.googleapis.com/",
   "schemas": {
     "AcceleratorConfig": {
@@ -2774,6 +2870,17 @@
           "description": "The number of time-shared GPU resources to expose for each physical GPU.",
           "format": "int64",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AccurateTimeConfig": {
+      "description": "AccurateTimeConfig contains configuration for the accurate time synchronization feature.",
+      "id": "AccurateTimeConfig",
+      "properties": {
+        "enablePtpKvmTimeSync": {
+          "description": "Enables enhanced time synchronization using PTP-KVM.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -2816,6 +2923,22 @@
       "properties": {
         "network": {
           "description": "Name of the VPC where the additional interface belongs",
+          "type": "string"
+        },
+        "stackType": {
+          "description": "Optional. Additional NIC stack type, configured by the client.",
+          "enum": [
+            "STACK_TYPE_UNSPECIFIED",
+            "IPV4",
+            "IPV4_IPV6",
+            "IPV6"
+          ],
+          "enumDescriptions": [
+            "Unspecified stack type.",
+            "IPv4 stack type.",
+            "IPv4/IPv6 stack type.",
+            "IPv6 stack type."
+          ],
           "type": "string"
         },
         "subnetwork": {
@@ -2874,6 +2997,10 @@
       "description": "Configuration for the addons that can be automatically spun up in the cluster, enabling additional functionality.",
       "id": "AddonsConfig",
       "properties": {
+        "agentSandboxConfig": {
+          "$ref": "AgentSandboxConfig",
+          "description": "Optional. Configuration for the AgentSandbox addon."
+        },
         "cloudRunConfig": {
           "$ref": "CloudRunConfig",
           "description": "Configuration for the Cloud Run addon. The `IstioConfig` addon must be enabled in order to enable Cloud Run addon. This option can only be enabled at cluster creation time."
@@ -2937,9 +3064,14 @@
           "$ref": "NetworkPolicyConfig",
           "description": "Configuration for NetworkPolicy. This only tracks whether the addon is enabled or not on the Master, it does not track whether network policy is enabled for the nodes."
         },
+        "nodeReadinessConfig": {
+          "$ref": "NodeReadinessConfig",
+          "description": "Optional. Configuration for NodeReadinessController add-on."
+        },
         "parallelstoreCsiDriverConfig": {
           "$ref": "ParallelstoreCsiDriverConfig",
-          "description": "Configuration for the Cloud Storage Parallelstore CSI driver."
+          "deprecated": true,
+          "description": "Deprecated: The Parallelstore CSI driver is no longer supported. Configuration for the Cloud Storage Parallelstore CSI driver."
         },
         "podSnapshotConfig": {
           "$ref": "PodSnapshotConfig",
@@ -2952,6 +3084,10 @@
         "sliceControllerConfig": {
           "$ref": "SliceControllerConfig",
           "description": "Optional. Configuration for the slice controller add-on."
+        },
+        "slurmOperatorConfig": {
+          "$ref": "SlurmOperatorConfig",
+          "description": "Configuration for the Slurm Operator."
         },
         "statefulHaConfig": {
           "$ref": "StatefulHAConfig",
@@ -3019,6 +3155,17 @@
           "description": "The number of threads per physical core. To disable simultaneous multithreading (SMT) set this to 1. If unset, the maximum number of threads supported per core by the underlying processor is assumed.",
           "format": "int64",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AgentSandboxConfig": {
+      "description": "Configuration for the AgentSandbox addon.",
+      "id": "AgentSandboxConfig",
+      "properties": {
+        "enabled": {
+          "description": "Optional. Whether AgentSandbox is enabled for this cluster.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -3112,6 +3259,10 @@
       "description": "Autopilot is the configuration for Autopilot settings on the cluster.",
       "id": "Autopilot",
       "properties": {
+        "clusterPolicyConfig": {
+          "$ref": "ClusterPolicyConfig",
+          "description": "ClusterPolicyConfig denotes cluster level policies that are enforced for the cluster."
+        },
         "conversionStatus": {
           "$ref": "AutopilotConversionStatus",
           "description": "Output only. ConversionStatus shows conversion status.",
@@ -3180,7 +3331,7 @@
       "type": "object"
     },
     "AutopilotConfig": {
-      "description": "AutopilotConfig contains configuration of autopilot feature for this nodepool.",
+      "description": "AutopilotConfig contains configuration of autopilot feature for this node pool.",
       "id": "AutopilotConfig",
       "properties": {
         "enabled": {
@@ -3219,7 +3370,7 @@
           "type": "string"
         },
         "diskSizeGb": {
-          "description": "Size of the disk attached to each node, specified in GB. The smallest allowed disk size is 10GB. If unspecified, the default disk size is 100GB.",
+          "description": "Size of the disk attached to each node, specified in GB. The smallest allowed disk size is 15 GB for node pools running GKE versions 1.36.3-gke.1480000 or later. Or, for earlier versions, the smallest allowed disk size is 12 GB. If unspecified, the default disk size is 100GB.",
           "format": "int32",
           "type": "integer"
         },
@@ -3434,7 +3585,7 @@
       "type": "object"
     },
     "BootDisk": {
-      "description": "BootDisk specifies the boot disk configuration for nodepools.",
+      "description": "BootDisk specifies the boot disk configuration for node pools.",
       "id": "BootDisk",
       "properties": {
         "diskType": {
@@ -3507,7 +3658,7 @@
       "id": "CertificateAuthorityDomainConfig",
       "properties": {
         "fqdns": {
-          "description": "List of fully qualified domain names (FQDN). Specifying port is supported. Wildcards are NOT supported. Examples: - my.customdomain.com - 10.0.1.2:5000",
+          "description": "List of fully qualified domain names (FQDN). Specifying port is supported. Wildcards are NOT supported. Examples: - `my.customdomain.com` - `10.0.1.2:5000`",
           "items": {
             "type": "string"
           },
@@ -3674,13 +3825,17 @@
           "$ref": "ConfidentialNodes",
           "description": "Configuration of Confidential Nodes. All the nodes in the cluster will be Confidential VM once enabled."
         },
+        "controlPlaneEgress": {
+          "$ref": "ControlPlaneEgress",
+          "description": "Configuration for control plane egress control."
+        },
         "controlPlaneEndpointsConfig": {
           "$ref": "ControlPlaneEndpointsConfig",
           "description": "Configuration for all cluster's control plane endpoints."
         },
         "costManagementConfig": {
           "$ref": "CostManagementConfig",
-          "description": "Configuration for the fine-grained cost management feature."
+          "description": "Configuration for the fine-grained cost allocation feature."
         },
         "createTime": {
           "description": "Output only. The time the cluster was created, in [RFC3339](https://www.ietf.org/rfc/rfc3339.txt) text format.",
@@ -3826,6 +3981,10 @@
           "$ref": "MaintenancePolicy",
           "description": "Configure the maintenance policy for this cluster."
         },
+        "managedMachineLearningDiagnosticsConfig": {
+          "$ref": "ManagedMachineLearningDiagnosticsConfig",
+          "description": "Configuration for managed machine learning diagnostics."
+        },
         "managedOpentelemetryConfig": {
           "$ref": "ManagedOpenTelemetryConfig",
           "description": "Configuration for Managed OpenTelemetry pipeline."
@@ -3881,6 +4040,10 @@
           "deprecated": true,
           "description": "Parameters used in creating the cluster's nodes. For requests, this field should only be used in lieu of a \"node_pool\" object, since this configuration (along with the \"initial_node_count\") will be used to create a \"NodePool\" object with an auto-generated name. Do not use this and a node_pool at the same time. For responses, this field will be populated with the node configuration of the first node pool. (For configuration of each node pool, see `node_pool.config`) If unspecified, the defaults are used. This field is deprecated, use node_pool.config instead."
         },
+        "nodeCreationConfig": {
+          "$ref": "NodeCreationConfig",
+          "description": "Optional. Configuration for Node Creation Mode."
+        },
         "nodeIpv4CidrSize": {
           "description": "Output only. The size of the address space on each node for hosting containers. This is provisioned from within the `container_ipv4_cidr` range. This field will only be set when cluster is in route-based network mode.",
           "format": "int32",
@@ -3894,6 +4057,10 @@
         "nodePoolDefaults": {
           "$ref": "NodePoolDefaults",
           "description": "Default NodePool settings for the entire cluster. These settings are overridden if specified on the specific NodePool object."
+        },
+        "nodePoolUpgradeConcurrencyConfig": {
+          "$ref": "NodePoolUpgradeConcurrencyConfig",
+          "description": "The node pool upgrade concurrency config of the cluster. This field is used for auto upgrade."
         },
         "nodePools": {
           "description": "The node pools associated with this cluster. This field should not be set if \"node_config\" or \"initial_node_count\" are specified.",
@@ -3964,6 +4131,10 @@
           "description": "Output only. Reserved for future use.",
           "readOnly": true,
           "type": "boolean"
+        },
+        "scheduleUpgradeConfig": {
+          "$ref": "ScheduleUpgradeConfig",
+          "description": "Optional. Configuration for scheduled upgrades."
         },
         "secretManagerConfig": {
           "$ref": "SecretManagerConfig",
@@ -4144,6 +4315,29 @@
       },
       "type": "object"
     },
+    "ClusterPolicyConfig": {
+      "description": "ClusterPolicyConfig stores the configuration for cluster wide policies.",
+      "id": "ClusterPolicyConfig",
+      "properties": {
+        "noStandardNodePools": {
+          "description": "Denotes preventing standard node pools and requiring only autopilot node pools.",
+          "type": "boolean"
+        },
+        "noSystemImpersonation": {
+          "description": "Denotes preventing impersonation and CSRs for GKE System users.",
+          "type": "boolean"
+        },
+        "noSystemMutation": {
+          "description": "Denotes that preventing creation and mutation of resources in GKE managed namespaces and cluster-scoped GKE managed resources .",
+          "type": "boolean"
+        },
+        "noUnsafeWebhooks": {
+          "description": "Denotes preventing unsafe webhooks.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "ClusterTelemetry": {
       "description": "Telemetry integration for the cluster.",
       "id": "ClusterTelemetry",
@@ -4195,6 +4389,10 @@
           "$ref": "AutoIpamConfig",
           "description": "AutoIpamConfig contains all information related to Auto IPAM"
         },
+        "desiredAutopilotClusterPolicyConfig": {
+          "$ref": "ClusterPolicyConfig",
+          "description": "The desired autopilot cluster policies that to be enforced in the cluster."
+        },
         "desiredAutopilotWorkloadPolicyConfig": {
           "$ref": "WorkloadPolicyConfig",
           "description": "WorkloadPolicyConfig is the configuration related to GCW workload policy"
@@ -4220,13 +4418,17 @@
           "$ref": "ContainerdConfig",
           "description": "The desired containerd config for the cluster."
         },
+        "desiredControlPlaneEgress": {
+          "$ref": "ControlPlaneEgress",
+          "description": "The desired control plane egress control config for the cluster."
+        },
         "desiredControlPlaneEndpointsConfig": {
           "$ref": "ControlPlaneEndpointsConfig",
           "description": "Control plane endpoints configuration."
         },
         "desiredCostManagementConfig": {
           "$ref": "CostManagementConfig",
-          "description": "The desired configuration for the fine-grained cost management feature."
+          "description": "The desired configuration for the fine-grained cost allocation feature."
         },
         "desiredDatabaseEncryption": {
           "$ref": "DatabaseEncryption",
@@ -4261,6 +4463,10 @@
         "desiredDnsConfig": {
           "$ref": "DNSConfig",
           "description": "DNSConfig contains clusterDNS config for this cluster."
+        },
+        "desiredEmulatedVersion": {
+          "description": "Optional. The desired emulated version for the cluster.",
+          "type": "string"
         },
         "desiredEnableCiliumClusterwideNetworkPolicy": {
           "description": "Enable/Disable Cilium Clusterwide Network Policy for the cluster.",
@@ -4303,6 +4509,14 @@
         "desiredIdentityServiceConfig": {
           "$ref": "IdentityServiceConfig",
           "description": "The desired Identity Service component configuration."
+        },
+        "desiredImage": {
+          "description": "The desired name of the image to use for this node. This is used to create clusters using a custom image.",
+          "type": "string"
+        },
+        "desiredImageProject": {
+          "description": "The project containing the desired image to use for this node. This is used to create clusters using a custom image.",
+          "type": "string"
         },
         "desiredImageType": {
           "description": "The desired image type for the node pool. NOTE: Set the \"desired_node_pool\" field as well.",
@@ -4349,6 +4563,10 @@
           "description": "The logging service the cluster should use to write logs. Currently available options: * `logging.googleapis.com/kubernetes` - The Cloud Logging service with a Kubernetes-native resource model * `logging.googleapis.com` - The legacy Cloud Logging service (no longer available as of GKE 1.15). * `none` - no logs will be exported from the cluster. If left as an empty string,`logging.googleapis.com/kubernetes` will be used for GKE 1.14+ or `logging.googleapis.com` for earlier versions.",
           "type": "string"
         },
+        "desiredManagedMachineLearningDiagnosticsConfig": {
+          "$ref": "ManagedMachineLearningDiagnosticsConfig",
+          "description": "The desired managed machine learning diagnostics configuration."
+        },
         "desiredManagedOpentelemetryConfig": {
           "$ref": "ManagedOpenTelemetryConfig",
           "description": "The desired managed open telemetry configuration."
@@ -4386,6 +4604,10 @@
           "$ref": "NetworkTierConfig",
           "description": "The desired network tier configuration for the cluster."
         },
+        "desiredNodeCreationConfig": {
+          "$ref": "NodeCreationConfig",
+          "description": "Optional. The desired NodeCreationConfig for the cluster."
+        },
         "desiredNodeKubeletConfig": {
           "$ref": "NodeKubeletConfig",
           "description": "The desired node kubelet config for the cluster."
@@ -4417,6 +4639,10 @@
         "desiredNodePoolLoggingConfig": {
           "$ref": "NodePoolLoggingConfig",
           "description": "The desired node pool logging configuration defaults for the cluster."
+        },
+        "desiredNodePoolUpgradeConcurrencyConfig": {
+          "$ref": "NodePoolUpgradeConcurrencyConfig",
+          "description": "The desired node pool upgrade concurrency configuration."
         },
         "desiredNodeVersion": {
           "description": "The Kubernetes version to change the nodes to (typically an upgrade). Users may specify either explicit versions offered by Kubernetes Engine or version aliases, which have the following behavior: - \"latest\": picks the highest valid Kubernetes version - \"1.X\": picks the highest valid patch+gke.N patch in the 1.X version - \"1.X.Y\": picks the highest valid gke.N patch in the 1.X.Y version - \"1.X.Y-gke.N\": picks an explicit Kubernetes version - \"-\": picks the Kubernetes master version",
@@ -4483,6 +4709,10 @@
         "desiredRollbackSafeUpgrade": {
           "$ref": "RollbackSafeUpgrade",
           "description": "The desired rollback safe upgrade configuration."
+        },
+        "desiredScheduleUpgradeConfig": {
+          "$ref": "ScheduleUpgradeConfig",
+          "description": "Optional. The desired scheduled upgrades configuration for the cluster."
         },
         "desiredSecretManagerConfig": {
           "$ref": "SecretManagerConfig",
@@ -4822,6 +5052,27 @@
       },
       "type": "object"
     },
+    "ControlPlaneEgress": {
+      "description": "ControlPlaneEgress defines the settings needed to enable control plane egress control.",
+      "id": "ControlPlaneEgress",
+      "properties": {
+        "mode": {
+          "description": "Defines the mode of control plane egress.",
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "VIA_CONTROL_PLANE",
+            "NONE"
+          ],
+          "enumDescriptions": [
+            "Default value not specified.",
+            "Control plane has public IP and no restriction on egress.",
+            "No public IP on control plane and only internal allowlisted egress."
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "ControlPlaneEndpointsConfig": {
       "description": "Configuration for all of the cluster's control plane endpoints.",
       "id": "ControlPlaneEndpointsConfig",
@@ -4838,7 +5089,7 @@
       "type": "object"
     },
     "CostManagementConfig": {
-      "description": "Configuration for fine-grained cost management feature.",
+      "description": "Configuration for fine-grained cost allocation feature.",
       "id": "CostManagementConfig",
       "properties": {
         "enabled": {
@@ -4910,6 +5161,44 @@
           "deprecated": true,
           "description": "Deprecated. The name of the Google Compute Engine [zone](https://cloud.google.com/compute/docs/zones#available) in which the cluster resides. This field has been deprecated and replaced by the parent field.",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CustomImageConfig": {
+      "description": "CustomImageConfig contains the information r",
+      "id": "CustomImageConfig",
+      "properties": {
+        "image": {
+          "description": "The name of the image to use for this node.",
+          "type": "string"
+        },
+        "imageProject": {
+          "description": "The project containing the image to use for this node.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CustomImageInfo": {
+      "description": "Contains the custom image info for a node pool.",
+      "id": "CustomImageInfo",
+      "properties": {
+        "upgradeMessage": {
+          "description": "Output only. The human-readable upgrade message for the custom image.",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CustomNodeInit": {
+      "description": "Support for running custom init code while bootstrapping nodes.",
+      "id": "CustomNodeInit",
+      "properties": {
+        "initScript": {
+          "$ref": "InitScript",
+          "description": "Optional. The init script to be executed on the node."
         }
       },
       "type": "object"
@@ -5012,7 +5301,10 @@
             "CURRENT_STATE_ENCRYPTION_PENDING",
             "CURRENT_STATE_ENCRYPTION_ERROR",
             "CURRENT_STATE_DECRYPTION_PENDING",
-            "CURRENT_STATE_DECRYPTION_ERROR"
+            "CURRENT_STATE_DECRYPTION_ERROR",
+            "CURRENT_STATE_ALL_OBJECTS_ENCRYPTION_ENABLED",
+            "CURRENT_STATE_ALL_OBJECTS_ENCRYPTION_PENDING",
+            "CURRENT_STATE_ALL_OBJECTS_ENCRYPTION_ERROR"
           ],
           "enumDescriptions": [
             "Should never be set",
@@ -5021,7 +5313,10 @@
             "Encryption (or re-encryption with a different CloudKMS key) of Secrets is in progress.",
             "Encryption (or re-encryption with a different CloudKMS key) of Secrets in etcd encountered an error.",
             "De-crypting Secrets to plain text in etcd is in progress.",
-            "De-crypting Secrets to plain text in etcd encountered an error."
+            "De-crypting Secrets to plain text in etcd encountered an error.",
+            "Encryption of all objects in the storage is enabled. It does not guarantee that all objects in the storage are encrypted, but eventually they will be.",
+            "Enablement of the encryption of all objects in storage is pending.",
+            "Enabling encryption of all objects in storage encountered an error."
           ],
           "readOnly": true,
           "type": "string"
@@ -5051,12 +5346,35 @@
           "enum": [
             "UNKNOWN",
             "ENCRYPTED",
-            "DECRYPTED"
+            "DECRYPTED",
+            "ALL_OBJECTS_ENCRYPTION_ENABLED"
           ],
           "enumDescriptions": [
             "Should never be set",
             "Secrets in etcd are encrypted.",
-            "Secrets in etcd are stored in plain text (at etcd level) - this is unrelated to Compute Engine level full disk encryption."
+            "Secrets in etcd are stored in plain text (at etcd level) - this is unrelated to Compute Engine level full disk encryption.",
+            "Encryption of all objects in the storage is enabled. There is no guarantee that all objects in the storage are encrypted, but eventually they will be."
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DataplaneV2Config": {
+      "description": "DataplaneV2Config is the configuration for DPv2.",
+      "id": "DataplaneV2Config",
+      "properties": {
+        "scalabilityMode": {
+          "description": "Optional. Scalability mode for the cluster.",
+          "enum": [
+            "SCALABILITY_MODE_UNSPECIFIED",
+            "DISABLED",
+            "SCALE_OPTIMIZED"
+          ],
+          "enumDescriptions": [
+            "Default value.",
+            "Disables the scale optimized mode for DPv2.",
+            "Enables the scale optimized mode for DPv2."
           ],
           "type": "string"
         }
@@ -5150,6 +5468,21 @@
             "STANDARD indicates a standard GKE cluster.",
             "ENTERPRISE indicates a GKE Enterprise cluster."
           ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DiskIoScheduler": {
+      "description": "DiskIoScheduler contains the configuration for the disk IO scheduler.",
+      "id": "DiskIoScheduler",
+      "properties": {
+        "nodeAttachedDiskIoScheduler": {
+          "description": "Optional. Configures the IO scheduler for the attached disks. Supported values are `mq-deadline`, `bfq`, `kyber`, `none`.",
+          "type": "string"
+        },
+        "nodeSystemIoScheduler": {
+          "description": "Optional. Configures the IO scheduler for the boot disk or ephemeral lssd that runs node system workloads. Supported values are `mq-deadline`, `bfq`, `kyber`, `none`.",
           "type": "string"
         }
       },
@@ -5420,6 +5753,29 @@
         },
         "pidAvailable": {
           "description": "Optional. Amount of PID available for pod allocation. Defines the amount of \"pid.available\" signal in kubelet. Default is unset, if not specified in the kubelet config. Sample format: \"30%\". Must be \u003e= 10%. See https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/#eviction-signals",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ExclusionUntilEndOfSupport": {
+      "description": "Defines the maintenance exclusion for the node pool.",
+      "id": "ExclusionUntilEndOfSupport",
+      "properties": {
+        "enabled": {
+          "description": "Optional. Indicates whether the exclusion is enabled.",
+          "type": "boolean"
+        },
+        "endTime": {
+          "description": "Output only. The end time of the maintenance exclusion. It is output only. It is the cluster control plane version's end of support time, or end of extended support time when the cluster is on extended support channel.",
+          "format": "google-datetime",
+          "readOnly": true,
+          "type": "string"
+        },
+        "startTime": {
+          "description": "Output only. The start time of the maintenance exclusion. It is output only. It is the exclusion creation time.",
+          "format": "google-datetime",
+          "readOnly": true,
           "type": "string"
         }
       },
@@ -5823,7 +6179,7 @@
           "type": "array"
         },
         "host": {
-          "description": "Host configures the registry host/mirror. It supports fully qualified domain names (FQDN) and IP addresses: Specifying port is supported. Wildcards are NOT supported. Examples: - my.customdomain.com - 10.0.1.2:5000",
+          "description": "Host configures the registry host/mirror. It supports fully qualified domain names (FQDNs) and IP addresses. Specifying scheme, port or path is supported. Scheme can only be http or https. Wildcards are NOT supported. Examples: - `my.customdomain.com` - `https://my.customdomain.com/path` - `10.0.1.2:5000`",
           "type": "string"
         },
         "overridePath": {
@@ -6101,6 +6457,33 @@
       },
       "type": "object"
     },
+    "InitScript": {
+      "description": "InitScript provide a simply bash script to be executed on the node.",
+      "id": "InitScript",
+      "properties": {
+        "args": {
+          "description": "Optional. The optional arguments line to be passed to the init script.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "gcpSecretManagerSecretUri": {
+          "description": "The resource name of the secret manager secret hosting the init script. Both global and regional secrets are supported with format below: Global secret: projects/{project}/secrets/{secret}/versions/{version} Regional secret: projects/{project}/locations/{location}/secrets/{secret}/versions/{version} Example: projects/1234567890/secrets/script_1/versions/1. Accept version number only, not support version alias. User can't configure both gcp_secret_manager_secret_uri and gcs_uri.",
+          "type": "string"
+        },
+        "gcsGeneration": {
+          "description": "The generation of the init script stored in Gloud Storage. This is the required field to identify the version of the init script. User can get the genetaion from `gcloud storage objects describe gs://BUCKET_NAME/OBJECT_NAME --format=\"value(generation)\"` or from the \"Version history\" tab of the object in the Cloud Console UI.",
+          "format": "int64",
+          "type": "string"
+        },
+        "gcsUri": {
+          "description": "The Cloud Storage URI for storing the init script. Format: gs://BUCKET_NAME/OBJECT_NAME The service account on the node pool must have read access to the object. User can't configure both gcs_uri and gcp_secret_manager_secret_uri.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "IntraNodeVisibilityConfig": {
       "description": "IntraNodeVisibilityConfig contains the desired config of the intra-node visibility on this cluster.",
       "id": "IntraNodeVisibilityConfig",
@@ -6206,6 +6589,25 @@
       },
       "type": "object"
     },
+    "KubeletCertInfo": {
+      "description": "Contains expiry information about the kubelet certificate.",
+      "id": "KubeletCertInfo",
+      "properties": {
+        "nonTpmBootstrapCertExpireTime": {
+          "description": "Output only.",
+          "format": "google-datetime",
+          "readOnly": true,
+          "type": "string"
+        },
+        "tpmBootstrapCertExpireTime": {
+          "description": "Output only.",
+          "format": "google-datetime",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "KubernetesDashboard": {
       "description": "Configuration for the Kubernetes Dashboard.",
       "id": "KubernetesDashboard",
@@ -6232,6 +6634,10 @@
       "description": "Parameters that can be configured on Linux nodes.",
       "id": "LinuxNodeConfig",
       "properties": {
+        "accurateTimeConfig": {
+          "$ref": "AccurateTimeConfig",
+          "description": "Optional. The accurate time configuration for the node pool."
+        },
         "cgroupMode": {
           "description": "cgroup_mode specifies the cgroup mode to be used on the node.",
           "enum": [
@@ -6246,6 +6652,14 @@
           ],
           "type": "string"
         },
+        "customNodeInit": {
+          "$ref": "CustomNodeInit",
+          "description": "Optional. Allow users to run arbitrary bash script or container on the node."
+        },
+        "diskIoScheduler": {
+          "$ref": "DiskIoScheduler",
+          "description": "Optional. Controls the configuration for the disk IO scheduler."
+        },
         "hugepages": {
           "$ref": "HugepagesConfig",
           "description": "Optional. Amounts for 2M and 1G hugepages"
@@ -6253,6 +6667,10 @@
         "nodeKernelModuleLoading": {
           "$ref": "NodeKernelModuleLoading",
           "description": "Optional. Configuration for kernel module loading on nodes. When enabled, the node pool will be provisioned with a Container-Optimized OS image that enforces kernel module signature verification."
+        },
+        "nodeVfioConfig": {
+          "$ref": "NodeVfioConfig",
+          "description": "Optional. Contains VFIO-related configurations for this node."
         },
         "swapConfig": {
           "$ref": "SwapConfig",
@@ -6262,7 +6680,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The Linux kernel parameters to be applied to the nodes and all pods running on the nodes. The following parameters are supported. net.core.busy_poll net.core.busy_read net.core.netdev_max_backlog net.core.rmem_max net.core.rmem_default net.core.wmem_default net.core.wmem_max net.core.optmem_max net.core.somaxconn net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.ipv4.tcp_tw_reuse net.ipv4.tcp_mtu_probing net.ipv4.tcp_max_orphans net.ipv4.tcp_max_tw_buckets net.ipv4.tcp_syn_retries net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.netfilter.nf_conntrack_max net.netfilter.nf_conntrack_buckets net.netfilter.nf_conntrack_tcp_timeout_close_wait net.netfilter.nf_conntrack_tcp_timeout_time_wait net.netfilter.nf_conntrack_tcp_timeout_established net.netfilter.nf_conntrack_acct kernel.shmmni kernel.shmmax kernel.shmall kernel.perf_event_paranoid kernel.sched_rt_runtime_us kernel.softlockup_panic kernel.yama.ptrace_scope kernel.kptr_restrict kernel.dmesg_restrict kernel.sysrq fs.aio-max-nr fs.file-max fs.inotify.max_user_instances fs.inotify.max_user_watches fs.nr_open vm.dirty_background_ratio vm.dirty_background_bytes vm.dirty_expire_centisecs vm.dirty_ratio vm.dirty_bytes vm.dirty_writeback_centisecs vm.max_map_count vm.overcommit_memory vm.overcommit_ratio vm.vfs_cache_pressure vm.swappiness vm.watermark_scale_factor vm.min_free_kbytes",
+          "description": "The Linux kernel parameters to be applied to the nodes and all pods running on the nodes. The following parameters are supported. net.core.busy_poll net.core.busy_read net.core.netdev_max_backlog net.core.rmem_max net.core.rmem_default net.core.wmem_default net.core.wmem_max net.core.optmem_max net.core.somaxconn net.ipv4.neigh.default.gc_thresh1 net.ipv4.neigh.default.gc_thresh2 net.ipv4.neigh.default.gc_thresh3 net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.ipv4.tcp_tw_reuse net.ipv4.tcp_mtu_probing net.ipv4.tcp_max_orphans net.ipv4.tcp_max_tw_buckets net.ipv4.tcp_syn_retries net.ipv4.tcp_ecn net.ipv4.tcp_congestion_control net.netfilter.nf_conntrack_max net.netfilter.nf_conntrack_buckets net.netfilter.nf_conntrack_tcp_timeout_close_wait net.netfilter.nf_conntrack_tcp_timeout_time_wait net.netfilter.nf_conntrack_tcp_timeout_established net.netfilter.nf_conntrack_acct kernel.keys.maxkeys kernel.keys.maxbytes kernel.shmmni kernel.shmmax kernel.shmall kernel.core_pattern kernel.perf_event_paranoid kernel.sched_rt_runtime_us kernel.softlockup_panic kernel.yama.ptrace_scope kernel.kptr_restrict kernel.dmesg_restrict kernel.sysrq fs.aio-max-nr fs.file-max fs.inotify.max_user_instances fs.inotify.max_user_watches fs.nr_open vm.dirty_background_ratio vm.dirty_background_bytes vm.dirty_expire_centisecs vm.dirty_ratio vm.dirty_bytes vm.dirty_writeback_centisecs vm.max_map_count vm.overcommit_memory vm.overcommit_ratio vm.vfs_cache_pressure vm.swappiness vm.watermark_scale_factor vm.min_free_kbytes",
           "type": "object"
         },
         "transparentHugepageDefrag": {
@@ -6453,7 +6871,8 @@
               "CONTROLLER_MANAGER",
               "KCP_SSHD",
               "KCP_CONNECTION",
-              "KCP_HPA"
+              "KCP_HPA",
+              "KCP_VPA"
             ],
             "enumDescriptions": [
               "Default value. This shouldn't be used.",
@@ -6464,7 +6883,8 @@
               "kube-controller-manager",
               "kcp-sshd",
               "kcp connection logs",
-              "horizontal pod autoscaler decision logs"
+              "horizontal pod autoscaler decision logs",
+              "vertical pod autoscaler decision logs"
             ],
             "type": "string"
           },
@@ -6509,6 +6929,10 @@
       "description": "Configuration for the Lustre CSI driver.",
       "id": "LustreCsiDriverConfig",
       "properties": {
+        "disableMultiNic": {
+          "description": "When set to true, this disables multi-NIC support for the Lustre CSI driver. By default, GKE enables multi-NIC support, which allows the Lustre CSI driver to automatically detect and configure all suitable network interfaces on a node to maximize I/O performance for demanding workloads.",
+          "type": "boolean"
+        },
         "enableLegacyLustrePort": {
           "deprecated": true,
           "description": "If set to true, the Lustre CSI driver will install Lustre kernel modules using port 6988. This serves as a workaround for a port conflict with the gke-metadata-server. This field is required ONLY under the following conditions: 1. The GKE node version is older than 1.33.2-gke.4655000. 2. You're connecting to a Lustre instance that has the 'gke-support-enabled' flag. Deprecated: This flag is no longer required as of GKE node version 1.33.2-gke.4655000, unless you are connecting to a Lustre instance that has the `gke-support-enabled` flag.",
@@ -6588,9 +7012,24 @@
           "description": "Exceptions to maintenance window. Non-emergency maintenance should not occur in these windows.",
           "type": "object"
         },
+        "recurringMaintenanceWindow": {
+          "$ref": "RecurringMaintenanceWindow",
+          "description": "RecurringMaintenanceWindow specifies some number of recurring time periods for maintenance to occur. The time windows may be overlapping. If no maintenance windows are set, maintenance can occur at any time. Alternative to RecurringWindow, with renamed fields."
+        },
         "recurringWindow": {
           "$ref": "RecurringTimeWindow",
           "description": "RecurringWindow specifies some number of recurring time periods for maintenance to occur. The time windows may be overlapping. If no maintenance windows are set, maintenance can occur at any time."
+        }
+      },
+      "type": "object"
+    },
+    "ManagedMachineLearningDiagnosticsConfig": {
+      "description": "ManagedMachineLearningDiagnosticsConfig is the configuration for the GKE Managed Machine Learning Diagnostics pipeline.",
+      "id": "ManagedMachineLearningDiagnosticsConfig",
+      "properties": {
+        "enabled": {
+          "description": "Enable/Disable Managed Machine Learning Diagnostics.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -6869,6 +7308,10 @@
           ],
           "type": "string"
         },
+        "dataplaneV2Config": {
+          "$ref": "DataplaneV2Config",
+          "description": "Optional. DataplaneV2Config specifies the DPv2 configuration."
+        },
         "defaultEnablePrivateNodes": {
           "description": "Controls whether by default nodes have private IP addresses only. It is invalid to specify both PrivateClusterConfig.enablePrivateNodes and this field at the same time. To update the default setting, use ClusterUpdate.desired_default_enable_private_nodes",
           "type": "boolean"
@@ -7131,7 +7574,7 @@
           "description": "Parameters for containerd customization."
         },
         "diskSizeGb": {
-          "description": "Size of the disk attached to each node, specified in GB. The smallest allowed disk size is 10GB. If unspecified, the default disk size is 100GB.",
+          "description": "Size of the disk attached to each node, specified in GB. The smallest allowed disk size is 15 GB for node pools running GKE versions 1.36.2-gke.2933000 or later. Or, for earlier versions, the smallest allowed disk size is 12 GB. If unspecified, the default disk size is 100GB.",
           "format": "int32",
           "type": "integer"
         },
@@ -7202,7 +7645,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The map of Kubernetes labels (key/value pairs) to be applied to each node. These will added in addition to any default label(s) that Kubernetes may apply to the node. In case of conflict in label keys, the applied set may differ depending on the Kubernetes version -- it's best to assume the behavior is undefined and conflicts should be avoided. For more information, including usage and the valid values, see: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/",
+          "description": "The Kubernetes labels (key/value pairs) to apply to each node. The values in this field are added to the set of default labels Kubernetes applies to nodes. This field has the following restrictions: * Labels must use a valid Kubernetes syntax and character set, as defined in https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#syntax-and-character-set. * This field supports up to 1,024 total characters in a single request. Depending on the Kubernetes version, keys in this field might conflict with the keys of the default labels, which might change which of your labels are applied to the nodes. Assume that the behavior is unpredictable and avoid label key conflicts. For more information about the default labels, see: https://kubernetes.io/docs/reference/labels-annotations-taints/",
           "type": "object"
         },
         "linuxNodeConfig": {
@@ -7259,6 +7702,10 @@
         "nodeGroup": {
           "description": "Setting this field will assign instances of this pool to run on the specified node group. This is useful for running workloads on [sole tenant nodes](https://cloud.google.com/compute/docs/nodes/sole-tenant-nodes).",
           "type": "string"
+        },
+        "nodeImageConfig": {
+          "$ref": "CustomImageConfig",
+          "description": "The node image configuration to use for this node pool. Note that this is only applicable for node pools using image_type=CUSTOM."
         },
         "oauthScopes": {
           "description": "The set of Google API scopes to be made available on all of the node VMs under the \"default\" service account. The following scopes are recommended, but not required, and by default are not included: * `https://www.googleapis.com/auth/compute` is required for mounting persistent storage on your nodes. * `https://www.googleapis.com/auth/devstorage.read_only` is required for communicating with **gcr.io** (the [Artifact Registry](https://cloud.google.com/artifact-registry/)). If unspecified, no scopes are added, unless Cloud Logging or Cloud Monitoring are enabled, in which case their required scopes will be added.",
@@ -7331,6 +7778,10 @@
           },
           "type": "array"
         },
+        "taintConfig": {
+          "$ref": "TaintConfig",
+          "description": "Optional. The taint configuration for the node pool."
+        },
         "taints": {
           "description": "List of kubernetes taints to be applied to each node. For more information, including usage and the valid values, see: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/",
           "items": {
@@ -7376,10 +7827,41 @@
       },
       "type": "object"
     },
+    "NodeCreationConfig": {
+      "description": "NodeCreationConfig defines the settings of node creation mode.",
+      "id": "NodeCreationConfig",
+      "properties": {
+        "nodeCreationMode": {
+          "description": "The mode of node creation.",
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "VIA_KUBELET",
+            "VIA_CONTROL_PLANE"
+          ],
+          "enumDescriptions": [
+            "When no user input is provided.",
+            "Kubelet registers itself.",
+            "gcp-controller-manager automatically creates the node object after CSR approval."
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "NodeDrainConfig": {
-      "description": "NodeDrainConfig contains the node drain related configurations for this nodepool.",
+      "description": "NodeDrainConfig contains the node drain related configurations for this node pool.",
       "id": "NodeDrainConfig",
       "properties": {
+        "graceTerminationDuration": {
+          "description": "The duration of the grace termination period for node drain.",
+          "format": "google-duration",
+          "type": "string"
+        },
+        "pdbTimeoutDuration": {
+          "description": "The duration of the PDB timeout period for node drain.",
+          "format": "google-duration",
+          "type": "string"
+        },
         "respectPdbDuringNodePoolDeletion": {
           "description": "Whether to respect PDB during node pool deletion.",
           "type": "boolean"
@@ -7497,6 +7979,10 @@
           "format": "int64",
           "type": "string"
         },
+        "reservedResourcesConfig": {
+          "$ref": "ReservedResourcesConfig",
+          "description": "Optional. Controls the reserved resources on the node. Only included if any fields are specified."
+        },
         "shutdownGracePeriodCriticalPodsSeconds": {
           "description": "Optional. shutdown_grace_period_critical_pods_seconds is the maximum allowed grace period (in seconds) used to terminate critical pods during a node shutdown. This value should be \u003c= shutdown_grace_period_seconds, and is only valid if shutdown_grace_period_seconds is set. https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/ Range: [0, 120].",
           "format": "int32",
@@ -7581,6 +8067,10 @@
           "description": "Whether nodes have internal IP addresses only. If enable_private_nodes is not specified, then the value is derived from Cluster.NetworkConfig.default_enable_private_nodes",
           "type": "boolean"
         },
+        "network": {
+          "description": "Optional. Immutable. The VPC network for the node pool.",
+          "type": "string"
+        },
         "networkPerformanceConfig": {
           "$ref": "NetworkPerformanceConfig",
           "description": "Network bandwidth tier configuration."
@@ -7592,7 +8082,7 @@
         },
         "podCidrOverprovisionConfig": {
           "$ref": "PodCIDROverprovisionConfig",
-          "description": "[PRIVATE FIELD] Pod CIDR size overprovisioning config for the nodepool. Pod CIDR size per node depends on max_pods_per_node. By default, the value of max_pods_per_node is rounded off to next power of 2 and we then double that to get the size of pod CIDR block per node. Example: max_pods_per_node of 30 would result in 64 IPs (/26). This config can disable the doubling of IPs (we still round off to next power of 2) Example: max_pods_per_node of 30 will result in 32 IPs (/27) when overprovisioning is disabled."
+          "description": "[PRIVATE FIELD] Pod CIDR size overprovisioning config for the node pool. Pod CIDR size per node depends on max_pods_per_node. By default, the value of max_pods_per_node is rounded off to next power of 2 and we then double that to get the size of pod CIDR block per node. Example: max_pods_per_node of 30 would result in 64 IPs (/26). This config can disable the doubling of IPs (we still round off to next power of 2) Example: max_pods_per_node of 30 will result in 32 IPs (/27) when overprovisioning is disabled."
         },
         "podIpv4CidrBlock": {
           "description": "The IP address range for pod IPs in this node pool. Only applicable if `create_pod_range` is true. Set to blank to have a range chosen with the default size. Set to /netmask (e.g. `/14`) to have a range chosen with a specific netmask. Set to a [CIDR](https://en.wikipedia.org/wiki/Classless_Inter-Domain_Routing) notation (e.g. `10.96.0.0/14`) to pick a specific range to use. Only applicable if `ip_allocation_policy.use_ip_aliases` is true. This field cannot be changed after the node pool has been created.",
@@ -7659,12 +8149,21 @@
           "readOnly": true,
           "type": "array"
         },
+        "kubeletCertInfo": {
+          "$ref": "KubeletCertInfo",
+          "description": "Output only. Contains expiry information about the kubelet certificate.",
+          "readOnly": true
+        },
         "locations": {
           "description": "The list of Google Compute Engine [zones](https://cloud.google.com/compute/docs/zones#available) in which the NodePool's nodes should be located. If this value is unspecified during node pool creation, the [Cluster.Locations](https://cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters#Cluster.FIELDS.locations) value will be used, instead. Warning: changing node pool locations will result in nodes being added and/or removed.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "maintenancePolicy": {
+          "$ref": "NodePoolMaintenancePolicy",
+          "description": "Optional. Specifies the maintenance policy for the node pool."
         },
         "management": {
           "$ref": "NodeManagement",
@@ -7787,7 +8286,7 @@
           "type": "boolean"
         },
         "locationPolicy": {
-          "description": "Location policy used when scaling up a nodepool.",
+          "description": "Location policy used when scaling up a node pool.",
           "enum": [
             "LOCATION_POLICY_UNSPECIFIED",
             "BALANCED",
@@ -7835,7 +8334,7 @@
       "type": "object"
     },
     "NodePoolLoggingConfig": {
-      "description": "NodePoolLoggingConfig specifies logging configuration for nodepools.",
+      "description": "NodePoolLoggingConfig specifies logging configuration for node pools.",
       "id": "NodePoolLoggingConfig",
       "properties": {
         "variantConfig": {
@@ -7845,8 +8344,31 @@
       },
       "type": "object"
     },
+    "NodePoolMaintenancePolicy": {
+      "description": "Defines the maintenance policy for the node pool.",
+      "id": "NodePoolMaintenancePolicy",
+      "properties": {
+        "exclusionUntilEndOfSupport": {
+          "$ref": "ExclusionUntilEndOfSupport",
+          "description": "Optional. The exclusion until end of support for the node pool."
+        }
+      },
+      "type": "object"
+    },
+    "NodePoolUpgradeConcurrencyConfig": {
+      "description": "NodePoolUpgradeConcurrencyConfig is the configuration for the node pool auto upgrade concurrency.",
+      "id": "NodePoolUpgradeConcurrencyConfig",
+      "properties": {
+        "maxCount": {
+          "description": "If set, no more than max_count node pools can be upgraded concurrently.",
+          "format": "int64",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "NodePoolUpgradeInfo": {
-      "description": "NodePoolUpgradeInfo contains the upgrade information of a nodepool.",
+      "description": "NodePoolUpgradeInfo contains the upgrade information of a node pool.",
       "id": "NodePoolUpgradeInfo",
       "properties": {
         "autoUpgradeStatus": {
@@ -7868,12 +8390,17 @@
           },
           "type": "array"
         },
+        "customImageInfo": {
+          "$ref": "CustomImageInfo",
+          "description": "Output only. Upgrade info for the node pool specific to the usage of custom images.",
+          "readOnly": true
+        },
         "endOfExtendedSupportTimestamp": {
-          "description": "The nodepool's current minor version's end of extended support timestamp.",
+          "description": "The node pool's current minor version's end of extended support timestamp.",
           "type": "string"
         },
         "endOfStandardSupportTimestamp": {
-          "description": "The nodepool's current minor version's end of standard support timestamp.",
+          "description": "The node pool's current minor version's end of standard support timestamp.",
           "type": "string"
         },
         "minorTargetVersion": {
@@ -7911,6 +8438,17 @@
             "$ref": "UpgradeDetails"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "NodeReadinessConfig": {
+      "description": "Configuration for the GKE Node Readiness Controller.",
+      "id": "NodeReadinessConfig",
+      "properties": {
+        "enabled": {
+          "description": "Optional. Whether the GKE Node Readiness Controller is enabled for this cluster.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -7956,6 +8494,18 @@
             "$ref": "NodeTaint"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "NodeVfioConfig": {
+      "description": "Configuration settings for VFIO (Virtual Function I/O) on a node. VFIO allows safe, unprivileged, userspace drivers to access I/O devices.",
+      "id": "NodeVfioConfig",
+      "properties": {
+        "dmaEntryLimit": {
+          "description": "Optional. Specifies the maximum number of DMA entries (pages) that can be mapped by the VFIO IOMMU type 1 driver for a container. This limit affects the total amount of host memory that can be pinned for direct device access, which is often critical for high-performance devices like TPUs and GPUs. This setting corresponds to the kernel parameter at: `/sys/module/vfio_iommu_type1/parameters/dma_entry_limit`. The default value in the kernel is `65535`. Higher values may be needed for workloads mapping large memory regions. Supported values are integers between `65535` and `4194304`.",
+          "format": "int32",
+          "type": "integer"
         }
       },
       "type": "object"
@@ -8223,7 +8773,8 @@
       "type": "object"
     },
     "ParallelstoreCsiDriverConfig": {
-      "description": "Configuration for the Cloud Storage Parallelstore CSI driver.",
+      "deprecated": true,
+      "description": "Deprecated: The Parallelstore CSI driver is no longer supported. Configuration for the Cloud Storage Parallelstore CSI driver.",
       "id": "ParallelstoreCsiDriverConfig",
       "properties": {
         "enabled": {
@@ -8498,7 +9049,7 @@
       "id": "QueuedProvisioning",
       "properties": {
         "enabled": {
-          "description": "Denotes that this nodepool is QRM specific, meaning nodes can be only obtained through queuing via the Cluster Autoscaler ProvisioningRequest API.",
+          "description": "Denotes that this node pool is QRM specific, meaning nodes can be only obtained through queuing via the Cluster Autoscaler ProvisioningRequest API.",
           "type": "boolean"
         }
       },
@@ -8578,6 +9129,30 @@
       },
       "type": "object"
     },
+    "RecurringMaintenanceWindow": {
+      "description": "Represents an arbitrary window of time that recurs. Alternative to RecurringTimeWindow, with renamed fields.",
+      "id": "RecurringMaintenanceWindow",
+      "properties": {
+        "delayUntil": {
+          "$ref": "Date",
+          "description": "Optional. Windows will not be scheduled before that day. Depending on the recurrence, this may be the date the first window appears. Days are measured in the UTC timezone. This setting must be used when INTERVAL\u003e1 or FREQ=WEEKLY/MONTHLY and no BYDAY specified."
+        },
+        "recurrence": {
+          "description": "Required. An RRULE (https://tools.ietf.org/html/rfc5545#section-3.8.5.3) for how this window reccurs. For example, to have something repeat every weekday, you'd use: `FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR` To repeat some window daily (equivalent to the DailyMaintenanceWindow): `FREQ=DAILY` For the first weekend of every month: `FREQ=MONTHLY;BYSETPOS=1;BYDAY=SA,SU` The FREQ values of HOURLY, MINUTELY, and SECONDLY are not supported.",
+          "type": "string"
+        },
+        "windowDuration": {
+          "description": "Required. Duration of the window.",
+          "format": "google-duration",
+          "type": "string"
+        },
+        "windowStartTime": {
+          "$ref": "TimeOfDay",
+          "description": "Required. Start time of the window on days that it is scheduled, assuming UTC timezone."
+        }
+      },
+      "type": "object"
+    },
     "RecurringTimeWindow": {
       "description": "Represents an arbitrary window of time that recurs.",
       "id": "RecurringTimeWindow",
@@ -8623,7 +9198,7 @@
           "type": "array"
         },
         "server": {
-          "description": "Defines the host name of the registry server, which will be used to create configuration file as /etc/containerd/hosts.d//hosts.toml. It supports fully qualified domain names (FQDN) and IP addresses: Specifying port is supported. Wildcards are NOT supported. Examples: - my.customdomain.com - 10.0.1.2:5000",
+          "description": "Defines the host name of the registry server, which will be used to create configuration file as /etc/containerd/hosts.d//hosts.toml. It supports fully qualified domain names (FQDN) and IP addresses: Specifying port is supported, while scheme and path are NOT supported. Wildcards are NOT supported. Examples: - `my.customdomain.com` - `10.0.1.2:5000`",
           "type": "string"
         }
       },
@@ -8642,8 +9217,15 @@
             "STABLE",
             "EXTENDED"
           ],
+          "enumDeprecated": [
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
           "enumDescriptions": [
-            "No channel specified.",
+            "Deprecated: No channel specified. it will be removed in the future, use RAPID, REGULAR, STABLE or EXTENDED instead.",
             "RAPID channel is offered on an early access basis for customers who want to test new releases. WARNING: Versions available in the RAPID Channel may be subject to unresolved issues with no known workaround and are not subject to any SLAs.",
             "Clusters subscribed to REGULAR receive versions that are considered GA quality. REGULAR is intended for production users who want to take advantage of new features.",
             "Clusters subscribed to STABLE receive versions that are known to be stable and reliable in production.",
@@ -8675,8 +9257,15 @@
             "STABLE",
             "EXTENDED"
           ],
+          "enumDeprecated": [
+            true,
+            false,
+            false,
+            false,
+            false
+          ],
           "enumDescriptions": [
-            "No channel specified.",
+            "Deprecated: No channel specified. it will be removed in the future, use RAPID, REGULAR, STABLE or EXTENDED instead.",
             "RAPID channel is offered on an early access basis for customers who want to test new releases. WARNING: Versions available in the RAPID Channel may be subject to unresolved issues with no known workaround and are not subject to any SLAs.",
             "Clusters subscribed to REGULAR receive versions that are considered GA quality. REGULAR is intended for production users who want to take advantage of new features.",
             "Clusters subscribed to STABLE receive versions that are known to be stable and reliable in production.",
@@ -8684,9 +9273,25 @@
           ],
           "type": "string"
         },
+        "customVersions": {
+          "description": "Output only. List of custom versions for the channel.",
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true,
+          "type": "array"
+        },
         "defaultVersion": {
           "description": "The default version for newly created clusters on the channel.",
           "type": "string"
+        },
+        "previewVersions": {
+          "description": "Output only. List of preview versions for the channel.",
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true,
+          "type": "array"
         },
         "upgradeTargetVersion": {
           "description": "The auto upgrade target version for clusters on the channel.",
@@ -8712,13 +9317,15 @@
             "UNSPECIFIED",
             "NO_RESERVATION",
             "ANY_RESERVATION",
-            "SPECIFIC_RESERVATION"
+            "SPECIFIC_RESERVATION",
+            "ANY_RESERVATION_THEN_FAIL"
           ],
           "enumDescriptions": [
             "Default value. This should not be used.",
             "Do not consume from any reserved capacity.",
             "Consume any reservation available.",
-            "Must consume from a specific reservation. Must specify key value fields for specifying the reservations."
+            "Must consume from a specific reservation. Must specify key value fields for specifying the reservations.",
+            "Consume any reservation available. If no reservation is available, fail the node creation."
           ],
           "type": "string"
         },
@@ -8732,6 +9339,35 @@
             "type": "string"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ReservedResourcesConfig": {
+      "description": "ReservedResourcesConfig contains the configuration for the reserved resources on the node.",
+      "id": "ReservedResourcesConfig",
+      "properties": {
+        "cpuReservedMillicore": {
+          "description": "Optional. The amount of CPU to reserve for system daemons. This is a user-specified value. If unspecified, GKE decides the default based on node version using different formula.",
+          "format": "int64",
+          "type": "string"
+        },
+        "effectiveCpuReservedMillicore": {
+          "description": "Output only. The effective amount of CPU reserved for system daemons. If `cpu_reserved_millicore` is specified, user-specified value is used. Otherwise the GKE default is applied.",
+          "format": "int64",
+          "readOnly": true,
+          "type": "string"
+        },
+        "effectiveMemoryReservedMib": {
+          "description": "Output only. The effective amount of memory reserved for system daemons. If `memory_reserved_mib` is specified, the user-specified value is used. Otherwise the GKE default is applied.",
+          "format": "int64",
+          "readOnly": true,
+          "type": "string"
+        },
+        "memoryReservedMib": {
+          "description": "Optional. The amount of memory to reserve for system daemons (in MiB). This is a user-specified value. If unspecified, GKE decides the default based on node version using different formula.",
+          "format": "int64",
+          "type": "string"
         }
       },
       "type": "object"
@@ -8908,13 +9544,26 @@
           "description": "Type of the sandbox to use for the node.",
           "enum": [
             "UNSPECIFIED",
-            "GVISOR"
+            "GVISOR",
+            "MICROVM"
           ],
           "enumDescriptions": [
             "Default value. This should not be used.",
-            "Run sandbox using gvisor."
+            "Run sandbox using gvisor.",
+            "Run sandbox using MicroVM."
           ],
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ScheduleUpgradeConfig": {
+      "description": "Configuration for scheduled upgrades on the cluster.",
+      "id": "ScheduleUpgradeConfig",
+      "properties": {
+        "enabled": {
+          "description": "Optional. Whether or not scheduled upgrades are enabled.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -9589,6 +10238,17 @@
       },
       "type": "object"
     },
+    "SlurmOperatorConfig": {
+      "description": "Configuration for the Slurm Operator.",
+      "id": "SlurmOperatorConfig",
+      "properties": {
+        "enabled": {
+          "description": "Whether the Slurm Operator is enabled in the cluster.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "SoleTenantConfig": {
       "description": "SoleTenantConfig contains the NodeAffinities to specify what shared sole tenant node groups should back the node pool.",
       "id": "SoleTenantConfig",
@@ -9821,6 +10481,54 @@
       },
       "type": "object"
     },
+    "TaintConfig": {
+      "description": "TaintConfig contains the configuration for the taints of the node pool.",
+      "id": "TaintConfig",
+      "properties": {
+        "architectureTaintBehavior": {
+          "description": "Optional. Controls architecture tainting behavior.",
+          "enum": [
+            "ARCHITECTURE_TAINT_BEHAVIOR_UNSPECIFIED",
+            "NONE",
+            "ARM"
+          ],
+          "enumDescriptions": [
+            "Specifies that the behavior is unspecified, defaults to ARM.",
+            "Disables default architecture taints on the node pool.",
+            "Taints all the nodes in the node pool with the default ARM taint."
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TimeOfDay": {
+      "description": "Represents a time of day. The date and time zone are either not significant or are specified elsewhere. An API may choose to allow leap seconds. Related types are google.type.Date and `google.protobuf.Timestamp`.",
+      "id": "TimeOfDay",
+      "properties": {
+        "hours": {
+          "description": "Hours of a day in 24 hour format. Must be greater than or equal to 0 and typically must be less than or equal to 23. An API may choose to allow the value \"24:00:00\" for scenarios like business closing time.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "minutes": {
+          "description": "Minutes of an hour. Must be greater than or equal to 0 and less than or equal to 59.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "nanos": {
+          "description": "Fractions of seconds, in nanoseconds. Must be greater than or equal to 0 and less than or equal to 999,999,999.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "seconds": {
+          "description": "Seconds of a minute. Must be greater than or equal to 0 and typically must be less than or equal to 59. An API may allow the value 60 if it allows leap-seconds.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "TimeWindow": {
       "description": "Represents an arbitrary window of time.",
       "id": "TimeWindow",
@@ -9843,7 +10551,7 @@
       "type": "object"
     },
     "TopologyManager": {
-      "description": "TopologyManager defines the configuration options for Topology Manager feature. See https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/",
+      "description": "TopologyManager defines the configuration options for the [`kubelet` Topology Manager component](https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/). For more information about the supported machine types and versions for the Topology Manager in GKE, see [Customizing node system configuration](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-system-config#kubelet-resource-managers).",
       "id": "TopologyManager",
       "properties": {
         "policy": {
@@ -10010,6 +10718,14 @@
           "$ref": "VirtualNIC",
           "description": "Enable or disable gvnic on the node pool."
         },
+        "image": {
+          "description": "The desired name of the image name to use for this node. This is used to create clusters using a custom image.",
+          "type": "string"
+        },
+        "imageProject": {
+          "description": "The project containing the desired image to use for this node pool. This is used to create clusters using a custom image.",
+          "type": "string"
+        },
         "imageType": {
           "description": "Required. The desired image type for the node pool. Please see https://cloud.google.com/kubernetes-engine/docs/concepts/node-images for available image types.",
           "type": "string"
@@ -10040,6 +10756,10 @@
         "machineType": {
           "description": "Optional. The desired machine type for nodes in the node pool. Initiates an upgrade operation that migrates the nodes in the node pool to the specified machine type.",
           "type": "string"
+        },
+        "maintenancePolicy": {
+          "$ref": "NodePoolMaintenancePolicy",
+          "description": "Optional. Specifies the maintenance policy for the node pool, including maintenance exclusion options."
         },
         "maxRunDuration": {
           "description": "The maximum duration for the nodes to exist. If unspecified, the nodes can exist indefinitely.",
@@ -10094,6 +10814,10 @@
         "tags": {
           "$ref": "NetworkTags",
           "description": "The desired network tags to be applied to all nodes in the node pool. If this field is not present, the tags will not be changed. Otherwise, the existing network tags will be *replaced* with the provided tags."
+        },
+        "taintConfig": {
+          "$ref": "TaintConfig",
+          "description": "The taint configuration for the node pool."
         },
         "taints": {
           "$ref": "NodeTaints",
@@ -10356,6 +11080,7 @@
           "description": "Output only. The state of the upgrade.",
           "enum": [
             "STATE_UNSPECIFIED",
+            "SCHEDULED",
             "STARTED",
             "SUCCEEDED",
             "FAILED",
@@ -10363,6 +11088,7 @@
           ],
           "enumDescriptions": [
             "STATE_UNSPECIFIED indicates the state is unspecified.",
+            "SCHEDULED indicates the upgrade was scheduled.",
             "STARTED indicates the upgrade has started.",
             "SUCCEEDED indicates the upgrade has completed successfully.",
             "FAILED indicates the upgrade has failed.",
@@ -10412,7 +11138,7 @@
             "Default value if unset. GKE internally defaults the update strategy to SURGE for unspecified strategies.",
             "blue-green upgrade.",
             "SURGE is the traditional way of upgrading a node pool. max_surge and max_unavailable determines the level of upgrade parallelism.",
-            "SHORT_LIVED is the dedicated upgrade strategy for QueuedProvisioning and flex start nodepools scaled up only by enqueueing to the Dynamic Workload Scheduler (DWS)."
+            "SHORT_LIVED is the dedicated upgrade strategy for QueuedProvisioning and flex start node pools scaled up only by enqueueing to the Dynamic Workload Scheduler (DWS)."
           ],
           "type": "string"
         }

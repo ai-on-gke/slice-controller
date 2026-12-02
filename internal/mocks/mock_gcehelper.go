@@ -23,11 +23,12 @@ import (
 	reflect "reflect"
 
 	gomock "github.com/golang/mock/gomock"
+	compute "google.golang.org/api/compute/v0.beta"
+	compute0 "google.golang.org/api/compute/v1.preview"
+	types "k8s.io/apimachinery/pkg/types"
 	v1beta1 "slice-controller/api/v1beta1"
 	cache "slice-controller/internal/cache"
 	util "slice-controller/internal/util"
-	compute "google.golang.org/api/compute/v0.beta"
-	types "k8s.io/apimachinery/pkg/types"
 )
 
 // MockGCEClient is a mock of GCEClient interface.
@@ -82,6 +83,20 @@ func (mr *MockGCEClientMockRecorder) ConfigureAcceleratorTopology(ctx, projectID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfigureAcceleratorTopology", reflect.TypeOf((*MockGCEClient)(nil).ConfigureAcceleratorTopology), ctx, projectID, zone, igmName, req, requestId)
 }
 
+// CreateAcceleratorInterconnect mocks base method.
+func (m *MockGCEClient) CreateAcceleratorInterconnect(ctx context.Context, projectID, zone string, slice *v1beta1.Slice, clusterHash string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateAcceleratorInterconnect", ctx, projectID, zone, slice, clusterHash)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateAcceleratorInterconnect indicates an expected call of CreateAcceleratorInterconnect.
+func (mr *MockGCEClientMockRecorder) CreateAcceleratorInterconnect(ctx, projectID, zone, slice, clusterHash interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateAcceleratorInterconnect", reflect.TypeOf((*MockGCEClient)(nil).CreateAcceleratorInterconnect), ctx, projectID, zone, slice, clusterHash)
+}
+
 // CreateMMIG mocks base method.
 func (m *MockGCEClient) CreateMMIG(ctx context.Context, projectID, region string, slice *v1beta1.Slice, clusterHash string) error {
 	m.ctrl.T.Helper()
@@ -108,6 +123,20 @@ func (m *MockGCEClient) CreateWorkloadPolicy(ctx context.Context, projectID, reg
 func (mr *MockGCEClientMockRecorder) CreateWorkloadPolicy(ctx, projectID, region, slice, clusterHash interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateWorkloadPolicy", reflect.TypeOf((*MockGCEClient)(nil).CreateWorkloadPolicy), ctx, projectID, region, slice, clusterHash)
+}
+
+// DeleteAcceleratorInterconnect mocks base method.
+func (m *MockGCEClient) DeleteAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string, uid types.UID, generation int64, retryAttempt int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAcceleratorInterconnect", ctx, projectID, zone, interconnectName, uid, generation, retryAttempt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAcceleratorInterconnect indicates an expected call of DeleteAcceleratorInterconnect.
+func (mr *MockGCEClientMockRecorder) DeleteAcceleratorInterconnect(ctx, projectID, zone, interconnectName, uid, generation, retryAttempt interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAcceleratorInterconnect", reflect.TypeOf((*MockGCEClient)(nil).DeleteAcceleratorInterconnect), ctx, projectID, zone, interconnectName, uid, generation, retryAttempt)
 }
 
 // DeleteMMIG mocks base method.
@@ -165,6 +194,21 @@ func (m *MockGCEClient) DetachPivotMIGFromMMIG(ctx context.Context, projectID, r
 func (mr *MockGCEClientMockRecorder) DetachPivotMIGFromMMIG(ctx, projectID, region, pivotCube, uid, generation interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DetachPivotMIGFromMMIG", reflect.TypeOf((*MockGCEClient)(nil).DetachPivotMIGFromMMIG), ctx, projectID, region, pivotCube, uid, generation)
+}
+
+// GetAcceleratorInterconnect mocks base method.
+func (m *MockGCEClient) GetAcceleratorInterconnect(ctx context.Context, projectID, zone, interconnectName string) (*compute0.AcceleratorInterconnect, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAcceleratorInterconnect", ctx, projectID, zone, interconnectName)
+	ret0, _ := ret[0].(*compute0.AcceleratorInterconnect)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAcceleratorInterconnect indicates an expected call of GetAcceleratorInterconnect.
+func (mr *MockGCEClientMockRecorder) GetAcceleratorInterconnect(ctx, projectID, zone, interconnectName interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAcceleratorInterconnect", reflect.TypeOf((*MockGCEClient)(nil).GetAcceleratorInterconnect), ctx, projectID, zone, interconnectName)
 }
 
 // GetAvailableAcceleratorTopologies mocks base method.
@@ -225,4 +269,19 @@ func (m *MockGCEClient) ListMultiMigMembers(ctx context.Context, projectID, regi
 func (mr *MockGCEClientMockRecorder) ListMultiMigMembers(ctx, projectID, region, mmigName interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListMultiMigMembers", reflect.TypeOf((*MockGCEClient)(nil).ListMultiMigMembers), ctx, projectID, region, mmigName)
+}
+
+// QueryFormability mocks base method.
+func (m *MockGCEClient) QueryFormability(ctx context.Context, projectID, zone, igmName string, subblocks []string, allowedPartitions map[string]struct{}) (cache.AcceleratorTopologies, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "QueryFormability", ctx, projectID, zone, igmName, subblocks, allowedPartitions)
+	ret0, _ := ret[0].(cache.AcceleratorTopologies)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// QueryFormability indicates an expected call of QueryFormability.
+func (mr *MockGCEClientMockRecorder) QueryFormability(ctx, projectID, zone, igmName, subblocks, allowedPartitions interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QueryFormability", reflect.TypeOf((*MockGCEClient)(nil).QueryFormability), ctx, projectID, zone, igmName, subblocks, allowedPartitions)
 }

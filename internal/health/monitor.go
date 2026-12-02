@@ -18,21 +18,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-logr/logr"
-	"slice-controller/internal/action/gcehelper"
-	"slice-controller/internal/cache"
-	"slice-controller/internal/util"
-	"slice-controller/services"
 	"golang.org/x/time/rate"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	slicev1beta1 "slice-controller/api/v1beta1"
+	"slice-controller/internal/action/gcehelper"
+	"slice-controller/internal/cache"
+	"slice-controller/internal/util"
+	"slice-controller/services"
 )
 
 const (
@@ -113,7 +116,21 @@ type Monitor struct {
 	clusterHash        string
 	enableLinkedRunner bool
 
-	enableSubSlicing bool
+	enableSubSlicing                   bool
+	useAcceleratorInterconnectResource bool
+	supportedAIRAccelerators           map[string]bool
+}
+
+// WithAIRSupport configures the Monitor to use GCE AcceleratorInterconnect APIs (Get and QueryFormability).
+func (m *Monitor) WithAIRSupport(enabled bool) *Monitor {
+	m.useAcceleratorInterconnectResource = enabled
+	return m
+}
+
+// WithSupportedAIRAccelerators configures the accelerator types that should use GCE QueryFormability.
+func (m *Monitor) WithSupportedAIRAccelerators(accelerators map[string]bool) *Monitor {
+	m.supportedAIRAccelerators = accelerators
+	return m
 }
 
 // NewMonitor creates a new health monitor with initial default settings.
@@ -243,11 +260,13 @@ func (m *Monitor) runScheduler(ctx context.Context) {
 
 		for _, sliceName := range slices {
 			sliceInfo, found := m.relationalCache.GetSliceInfo(sliceName)
-			// Sub-slices do NOT have MMIGs. They are monitored via MIG partitions.
+			// Sub-slices do NOT have MMIGs in legacy GCE. Only AIR sub-slices have an AcceleratorInterconnect.
 			if m.enableSubSlicing && found && util.IsSubsliceTopology(sliceInfo.Topology) {
-				continue
+				if _, isAIR, err := m.getSliceIfAIR(ctx, sliceName); err != nil || !isAIR {
+					continue
+				}
 			}
-			// Super-slices (MMIG) are ALWAYS monitored regardless of the subslice flag.
+			// Super-slices (MMIG) and all AIR slices are monitored via the MMIG/Interconnect queue.
 			m.healthMonitorQueue.Add(Job{ResourceURL: util.ConstructMMIGURL(m.projectNumber, m.region, sliceName, m.clusterHash)})
 		}
 		logger.V(1).Info("Finished enqueuing resources", "migCount", len(migs), "mmigCount", len(slices))
@@ -359,7 +378,20 @@ func (m *Monitor) syncMigHealth(ctx context.Context, migURL string) error {
 	}
 
 	// Get the accelerator topology health from GCE.
-	topologyHealthInfo, err := m.GCEClient.GetAvailableAcceleratorTopologies(ctx, m.projectNumber, zone, migName)
+	var topologyHealthInfo cache.AcceleratorTopologies
+	airMIG := m.isAIRMIG(ctx, migInfo)
+	if airMIG {
+		subblocks := extractSubblocksFromMIG(migInfo, m.projectNumber, zone)
+		if len(subblocks) == 0 {
+			err = fmt.Errorf("missing reservation subblock labels (%s, %s, %s) on nodes in MIG %s",
+				ReservationNameLabel, ReservationBlocksLabel, ReservationSubblocksLabel, migURL)
+		} else {
+			partitionIDs := extractPartitionIDsFromMIG(migInfo)
+			topologyHealthInfo, err = m.GCEClient.QueryFormability(ctx, m.projectNumber, zone, migName, subblocks, partitionIDs)
+		}
+	} else {
+		topologyHealthInfo, err = m.GCEClient.GetAvailableAcceleratorTopologies(ctx, m.projectNumber, zone, migName)
+	}
 	if err != nil {
 		// On ANY failure to get health, immediately set the status to Unknown.
 		// This guarantees the HealthCache is always consistent.
@@ -415,7 +447,7 @@ func (m *Monitor) syncMigHealth(ctx context.Context, migURL string) error {
 		}
 
 		// Overwrite with GCE information which is the source of truth for partition health.
-		m.updateTopologiesFromGCE(topologies, &topologyHealthInfo, logger)
+		m.updateTopologiesFromGCE(topologies, &topologyHealthInfo, airMIG, logger)
 
 		m.healthCache.SetMIGPartitionsStatus(migURL, topologies)
 	}
@@ -427,6 +459,53 @@ func (m *Monitor) syncMigHealth(ctx context.Context, migURL string) error {
 	}
 	logger.V(1).Info("Successfully synced MIG health", "aggregatedStatus", internalStatus)
 	return nil
+}
+
+func extractSubblocksFromMIG(migInfo cache.MIGInfo, defaultProject, zone string) []string {
+	seen := make(map[string]bool)
+	var subblocks []string
+	for _, node := range migInfo.Nodes {
+		if node == nil {
+			continue
+		}
+		if node.ReservationName == "" || node.ReservationBlock == "" || node.ReservationSubblock == "" || zone == "" {
+			continue
+		}
+		resProject := node.ReservationProject
+		if resProject == "" {
+			resProject = defaultProject
+		}
+		if resProject == "" {
+			continue
+		}
+		subblockURL := fmt.Sprintf(
+			"projects/%s/zones/%s/reservations/%s/reservationBlocks/%s/reservationSubBlocks/%s",
+			resProject, zone, node.ReservationName, node.ReservationBlock, node.ReservationSubblock,
+		)
+		if !seen[subblockURL] {
+			seen[subblockURL] = true
+			subblocks = append(subblocks, subblockURL)
+		}
+	}
+	slices.Sort(subblocks)
+	return subblocks
+}
+
+func extractPartitionIDsFromMIG(migInfo cache.MIGInfo) map[string]struct{} {
+	partitions := make(map[string]struct{})
+	for _, node := range migInfo.Nodes {
+		if node == nil {
+			continue
+		}
+		for _, ids := range node.TopologyPartitionIds {
+			for _, id := range ids {
+				if id != "" {
+					partitions[id] = struct{}{}
+				}
+			}
+		}
+	}
+	return partitions
 }
 
 func (m *Monitor) initializeTopologiesFromCache(topologies map[string]cache.AcceleratorTopologyInfo, migInfo cache.MIGInfo, status cache.MIGHealthStatus) {
@@ -442,16 +521,17 @@ func (m *Monitor) initializeTopologiesFromCache(topologies map[string]cache.Acce
 	}
 }
 
-func (m *Monitor) updateTopologiesFromGCE(topologies map[string]cache.AcceleratorTopologyInfo, topologyHealthInfo *cache.AcceleratorTopologies, logger logr.Logger) {
+func (m *Monitor) updateTopologiesFromGCE(topologies map[string]cache.AcceleratorTopologyInfo, topologyHealthInfo *cache.AcceleratorTopologies, airMIG bool, logger logr.Logger) {
 	// Overwrite with GCE information which is the source of truth for partition health.
 	for topoID, info := range topologyHealthInfo.TopologiesInfo {
-		// 4x4x4 is a full topology, so we can unconditionally skip it.
-		if info.AcceleratorTopology == util.Topology4x4x4 {
+		// Non-subslice topologies (e.g. 4x4x4 super-slices) are monitored via MMIG, skip them.
+		if !util.IsSubsliceTopology(info.AcceleratorTopology) {
 			continue
 		}
 
-		// Verify ownership via SliceID if mapping exists in our cache.
-		if sliceName, exists := m.relationalCache.GetSliceNameByPartitionID(topoID); exists {
+		// Verify ownership via SliceID if mapping exists in our cache. QueryFormability (AIR) does not
+		// report legacy SliceIDs, so the check only applies to the legacy topology API.
+		if sliceName, exists := m.relationalCache.GetSliceNameByPartitionID(topoID); exists && !airMIG {
 			expectedID := util.GetResourceName(sliceName, m.clusterHash)
 			if info.SliceID == "" {
 				logger.Info("Slice ID is empty during health check, slice might not have formed yet",
@@ -467,6 +547,105 @@ func (m *Monitor) updateTopologiesFromGCE(topologies map[string]cache.Accelerato
 	}
 }
 
+// getSliceIfAIR fetches the Slice CR and reports whether it uses the AIR backend. The backend recorded on
+// the Slice decides the health path, independent of --use-accelerator-interconnect-resource, so AIR slices
+// created while the flag was on keep being monitored via their AcceleratorInterconnect after it is turned off.
+func (m *Monitor) getSliceIfAIR(ctx context.Context, sliceName string) (*slicev1beta1.Slice, bool, error) {
+	if m.client == nil {
+		return nil, false, nil
+	}
+	slice := &slicev1beta1.Slice{}
+	if err := m.client.Get(ctx, client.ObjectKey{Name: sliceName}, slice); err != nil {
+		if !m.useAcceleratorInterconnectResource {
+			// With AIR disabled, a Slice that cannot be read is treated as legacy (pre-existing behaviour).
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if !util.IsAIRBackend(slice) {
+		return nil, false, nil
+	}
+	return slice, true, nil
+}
+
+func (m *Monitor) isSupportedAIRAccelerator(accelType string) bool {
+	if accelType == TpuV6EAcceleratorLabelValue {
+		return false
+	}
+	if len(m.supportedAIRAccelerators) == 0 {
+		return true
+	}
+	if m.supportedAIRAccelerators[accelType] {
+		return true
+	}
+	// Node label "tpu7" corresponds to Slice Spec.Type "tpu7x".
+	if accelType == TpuV7AcceleratorLabelValue && m.supportedAIRAccelerators[TpuV7XAcceleratorLabelValue] {
+		return true
+	}
+	return false
+}
+
+// isAIRMIG reports whether a MIG should be health-checked via GCE QueryFormability.
+// A MIG/node pool itself is backend-agnostic; only the API used to read its partition health differs.
+// Each MIG uses exactly one API: (1) if the MIG hosts Slices, their provisioning backend decides (AIR ->
+// QueryFormability; legacy -> GetAvailableAcceleratorTopologies, which legacy sub-slices need for their
+// topology state). The slice controller's preflight allows only one backend per MIG; a MIG that is already
+// mixed falls back to the legacy API with a warning. (2) For a MIG with no Slice on it,
+// --use-accelerator-interconnect-resource decides: off -> legacy API, on -> QueryFormability for supported
+// AIR accelerator types, legacy API otherwise.
+// Non-AIR accelerator types (such as TPU v6e or accelerators not in supportedAIRAccelerators)
+// and MIGs actively hosting a non-AIR Slice fall back to legacy GetAvailableAcceleratorTopologies
+// so AIR and non-AIR workloads can coexist.
+func (m *Monitor) isAIRMIG(ctx context.Context, migInfo cache.MIGInfo) bool {
+	if m.client != nil {
+		var airSlices, legacySlices []string
+		checkedSlices := make(map[string]struct{})
+		for pid := range extractPartitionIDsFromMIG(migInfo) {
+			sliceName, exists := m.relationalCache.GetSliceNameByPartitionID(pid)
+			if !exists || sliceName == "" {
+				continue
+			}
+			if _, seen := checkedSlices[sliceName]; seen {
+				continue
+			}
+			checkedSlices[sliceName] = struct{}{}
+			slice := &slicev1beta1.Slice{}
+			if err := m.client.Get(ctx, client.ObjectKey{Name: sliceName}, slice); err != nil {
+				continue
+			}
+			if util.IsAIRBackend(slice) {
+				airSlices = append(airSlices, sliceName)
+			} else {
+				legacySlices = append(legacySlices, sliceName)
+			}
+		}
+		switch {
+		case len(airSlices) > 0 && len(legacySlices) > 0:
+			// Preflight allows only one provisioning backend per MIG, so this only happens for MIGs that were
+			// already mixed. Legacy sub-slice state depends on the legacy topology API, and AIR slice state is
+			// read from the AcceleratorInterconnect API, so the legacy API keeps every Slice correct.
+			slices.Sort(airSlices)
+			slices.Sort(legacySlices)
+			log.FromContext(ctx).Info("WARNING: MIG hosts Slices of different provisioning backends; using the legacy topology API",
+				"mig", migInfo.Name, "airSlices", airSlices, "legacySlices", legacySlices)
+			return false
+		case len(airSlices) > 0:
+			return true
+		case len(legacySlices) > 0:
+			return false
+		}
+	}
+	if !m.useAcceleratorInterconnectResource {
+		return false
+	}
+	for _, node := range migInfo.Nodes {
+		if node != nil && node.AcceleratorType != "" {
+			return m.isSupportedAIRAccelerator(node.AcceleratorType)
+		}
+	}
+	return len(m.supportedAIRAccelerators) == 0
+}
+
 func (m *Monitor) syncMmigHealth(ctx context.Context, mmigURL string) error {
 	logger := log.FromContext(ctx).WithValues("sync MMIG health", mmigURL)
 	_, region, mmigName, err := parseMmigDetails(mmigURL)
@@ -475,13 +654,30 @@ func (m *Monitor) syncMmigHealth(ctx context.Context, mmigURL string) error {
 		return NewTerminalError(errors.New("failed to parse MMIG URL"))
 	}
 	sliceName := util.ExtractSliceNameFromResourceName(mmigName, m.clusterHash)
-	// Verify Slice exits in the relational cache
+	// Verify Slice exists in the relational cache
 	// MMIG name is same as the slice name.
-	_, found := m.relationalCache.GetSliceInfo(sliceName)
+	sliceInfo, found := m.relationalCache.GetSliceInfo(sliceName)
 	if !found {
 		logger.Info("MMIG not found in relational cache, cannot update health, deleting from health cache", mmigURL)
 		m.healthCache.CleanupMMIGHealth(mmigURL)
 		return NewTerminalError(errors.New("MMIG not found in relational cache"))
+	}
+
+	airSlice, isAIR, err := m.getSliceIfAIR(ctx, sliceName)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			logger.Info("Slice CR not found, cleaning up health cache", "slice", sliceName)
+			m.healthCache.CleanupMMIGHealth(mmigURL)
+			return NewTerminalError(fmt.Errorf("slice %s not found: %w", sliceName, err))
+		}
+		logger.Error(err, "Failed to fetch Slice CR in monitor", "slice", sliceName)
+		return err
+	}
+	if isAIR {
+		return m.syncAirInterconnectHealth(ctx, mmigURL, airSlice)
+	}
+	if m.enableSubSlicing && util.IsSubsliceTopology(sliceInfo.Topology) {
+		return nil
 	}
 
 	// Wait for a token from the rate limiter before making the API call.
@@ -528,6 +724,69 @@ func (m *Monitor) syncMmigHealth(ctx context.Context, mmigURL string) error {
 
 	m.healthCache.SetMMIGHealth(mmigURL, sliceHealth.HealthStatus, errMsg)
 	logger.V(1).Info("Successfully synced MMIG health", "status", sliceHealth.HealthStatus)
+	return nil
+}
+
+func (m *Monitor) syncAirInterconnectHealth(ctx context.Context, mmigURL string, slice *slicev1beta1.Slice) error {
+	interconnectName, zone, err := util.GetAIRInterconnectIdentity(slice)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "Cannot sync AIR interconnect health without stamped annotations", "slice", slice.Name)
+		return err
+	}
+	logger := log.FromContext(ctx).WithValues("sync AIR interconnect health", interconnectName, "zone", zone)
+
+	if err := m.rateLimiter.Wait(ctx); err != nil {
+		logger.Error(err, "Context cancelled while waiting for rate limiter")
+		return err
+	}
+
+	air, err := m.GCEClient.GetAcceleratorInterconnect(ctx, m.projectNumber, zone, interconnectName)
+	if err != nil {
+		logger.Error(err, "Failed to get AcceleratorInterconnect health from GCE")
+		errMsg := err.Error()
+		if isNotFoundError(err) {
+			m.healthCache.SetMMIGHealth(mmigURL, cache.MMIGHealthStatusNotFound, mmigNotFoundErrorMsg)
+			return NewTerminalError(fmt.Errorf("acceleratorInterconnect not found: %s", interconnectName))
+		}
+		if isPermanentError(err) {
+			m.healthCache.SetMMIGHealth(mmigURL, cache.MMIGHealthStatusProbeFailed, errMsg)
+			return NewTerminalError(fmt.Errorf("permanent error from GCE API for %s", interconnectName))
+		}
+		m.healthCache.SetMMIGHealth(mmigURL, cache.MMIGHealthStatusProbeFailed, errMsg)
+		return err
+	}
+
+	if air == nil {
+		m.healthCache.SetMMIGHealth(mmigURL, cache.MMIGHealthStatusNotFound, mmigNotFoundErrorMsg)
+		return NewTerminalError(fmt.Errorf("acceleratorInterconnect not found: %s", interconnectName))
+	}
+
+	if air.Status == nil || air.Status.State == "" {
+		m.healthCache.SetMMIGHealth(mmigURL, cache.MMIGHealthStatusUnknown, "no status state in AcceleratorInterconnect")
+		return nil
+	}
+
+	errMsg := ""
+	if air.Status.StateDetails != nil && air.Status.StateDetails.Error != nil {
+		var msgs []string
+		for _, e := range air.Status.StateDetails.Error.Errors {
+			if e == nil {
+				continue
+			}
+			switch {
+			case e.Code != "" && e.Message != "":
+				msgs = append(msgs, fmt.Sprintf("%s: %s", e.Code, e.Message))
+			case e.Message != "":
+				msgs = append(msgs, e.Message)
+			case e.Code != "":
+				msgs = append(msgs, e.Code)
+			}
+		}
+		errMsg = strings.Join(msgs, "; ")
+	}
+	status := cache.MMIGHealthStatus(air.Status.State)
+	m.healthCache.SetMMIGHealth(mmigURL, status, errMsg)
+	logger.V(1).Info("Successfully synced AcceleratorInterconnect health", "status", status)
 	return nil
 }
 
