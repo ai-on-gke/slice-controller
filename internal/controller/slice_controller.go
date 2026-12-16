@@ -471,10 +471,12 @@ func (r *SliceReconciler) handleSliceInitialization(ctx context.Context, slice *
 	log := ctrl.LoggerFrom(ctx)
 	log.Info("Slice State: Initializing")
 
-	// 1. Add Finalizer & Provisioning Backend Annotation
+	// 1. Add Finalizer & Provisioning Backend Annotation (only for non-default backends such as AIR;
+	// legacy GCE dynamic-slicing slices stay unannotated).
 	needsFinalizer := !controllerutil.ContainsFinalizer(slice, sliceFinalizerName)
 	backend := r.getProvisioningBackend(slice)
-	needsBackendAnnotation := slice.Annotations == nil || slice.Annotations[util.ProvisioningBackendAnnotationKey] == ""
+	needsBackendAnnotation := backend != util.ProvisioningBackendDS &&
+		(slice.Annotations == nil || slice.Annotations[util.ProvisioningBackendAnnotationKey] == "")
 
 	if needsFinalizer || needsBackendAnnotation {
 		patch := client.MergeFrom(slice.DeepCopy())
@@ -705,12 +707,12 @@ func (r *SliceReconciler) otherBackendSliceOnMIGs(ctx context.Context, slice *sl
 		return "", nil
 	}
 	backend := r.getProvisioningBackend(slice)
-	slices := &slicev1beta1.SliceList{}
-	if err := r.Client.List(ctx, slices); err != nil {
+	sliceList := &slicev1beta1.SliceList{}
+	if err := r.Client.List(ctx, sliceList); err != nil {
 		return "", err
 	}
-	for i := range slices.Items {
-		other := &slices.Items[i]
+	for i := range sliceList.Items {
+		other := &sliceList.Items[i]
 		if other.Name == slice.Name && other.Namespace == slice.Namespace {
 			continue
 		}
@@ -2092,8 +2094,9 @@ func (r *SliceReconciler) unlabelSubsliceNodes(ctx context.Context, slice *slice
 //     While the Slice is still initializing (r.isSliceInitializing(slice) && util.FindStateCondition(slice) == "")
 //     and does not yet have a provisioning-backend annotation stamped, the reconciler checks if AIR is
 //     enabled via controller flags and if the requested accelerator type (Spec.Type) is supported.
-//     handleSliceInitialization explicitly stamps the resolved backend ("accelerator-interconnect-resource"
-//     or "dynamic-slicing") before any state condition is set or backend RPCs are issued.
+//     handleSliceInitialization stamps the resolved non-default backend ("accelerator-interconnect-resource")
+//     before any state condition is set or backend RPCs are issued; legacy GCE dynamic-slicing slices remain
+//     unannotated.
 //
 //  3. GCE Dynamic Slicing Default:
 //     All other unannotated slices (including any slice that already has a state condition)

@@ -1457,6 +1457,34 @@ func TestCreateAcceleratorInterconnect(t *testing.T) {
 			expectedOpName:    "op-insert-slow",
 		},
 		{
+			name: "Non-retryable error polling the insert operation (e.g. 403 quota/permission) returns OperationError wrapping TimeoutError and keeps operation name",
+			setupMock: func(cs *mocks.MockComputeServiceInterface) {
+				cs.EXPECT().
+					InsertAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", gomock.Any(), gomock.Any()).
+					Return(&previewcompute.Operation{Name: "op-insert-forbidden", Status: "RUNNING"}, nil).Times(1)
+				cs.EXPECT().
+					GetZonalOperation(gomock.Any(), "test-project", "us-east1-b", "op-insert-forbidden").
+					Return(nil, &googleapi.Error{Code: util.PermissionDenied, Message: "quota exceeded"}).Times(1)
+			},
+			expectedErrSubstr: "could not confirm accelerator interconnect insert operation",
+			expectedErrType:   &util.TimeoutError{},
+			expectedOpName:    "op-insert-forbidden",
+		},
+		{
+			name: "Transient errors polling the insert operation until the wait ends return an OperationError wrapping TimeoutError and keep operation name",
+			setupMock: func(cs *mocks.MockComputeServiceInterface) {
+				cs.EXPECT().
+					InsertAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", gomock.Any(), gomock.Any()).
+					Return(&previewcompute.Operation{Name: "op-insert-unpollable", Status: "RUNNING"}, nil).Times(1)
+				cs.EXPECT().
+					GetZonalOperation(gomock.Any(), "test-project", "us-east1-b", "op-insert-unpollable").
+					Return(nil, &googleapi.Error{Code: 503, Message: "backend unavailable"}).AnyTimes()
+			},
+			expectedErrSubstr: "op-insert-unpollable",
+			expectedErrType:   &util.TimeoutError{},
+			expectedOpName:    "op-insert-unpollable",
+		},
+		{
 			name: "409 adopts existing interconnect when owner, topology, partitions, and state are valid",
 			setupMock: func(cs *mocks.MockComputeServiceInterface) {
 				cs.EXPECT().

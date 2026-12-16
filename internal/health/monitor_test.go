@@ -1244,7 +1244,7 @@ func TestMonitor_Worker_AIR_QueryFormability(t *testing.T) {
 		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
 	})
 
-	t.Run("marks MIG UNKNOWN and requeues without calling GCE when reservation subblock labels are missing", func(t *testing.T) {
+	t.Run("falls back to the legacy topology API when no node has a reservation sub-block", func(t *testing.T) {
 		h := setupMonitorTest(t, false)
 		h.monitor.WithAIRSupport(true)
 
@@ -1255,15 +1255,24 @@ func TestMonitor_Worker_AIR_QueryFormability(t *testing.T) {
 		}
 
 		h.mockRC.EXPECT().GetMIG(testURL).Return(migInfo, true)
-		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusUnknown, gomock.Any())
-		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any()).Do(func(_ string, topos map[string]cache.AcceleratorTopologyInfo) {
-			assert.Equal(t, cache.MIGHealthStatusUnknown, topos["sb0-p0"].AcceleratorTopologyHealthStatus)
-		})
+		h.mockGCE.EXPECT().QueryFormability(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		h.mockGCE.EXPECT().GetAvailableAcceleratorTopologies(gomock.Any(), testProject, testZone, "mig-air-missing-labels").
+			Return(cache.AcceleratorTopologies{
+				MigName: "mig-air-missing-labels",
+				TopologiesInfo: map[string]cache.AcceleratorTopologyInfo{
+					"sb0": {
+						AcceleratorTopology:             "4x4x4",
+						AcceleratorTopologyHealthStatus: cache.MIGHealthStatusHealthy,
+					},
+				},
+			}, nil)
+		h.mockHC.EXPECT().SetMIGHealth(testURL, cache.MIGHealthStatusHealthy, "")
+		h.mockHC.EXPECT().SetMIGPartitionsStatus(testURL, gomock.Any())
 
 		job := Job{ResourceURL: testURL}
 		h.monitor.healthMonitorQueue.Add(job)
 		assert.True(t, h.monitor.processNextWorkItem(h.ctx))
-		assert.Equal(t, 1, h.monitor.healthMonitorQueue.NumRequeues(job))
+		assert.Equal(t, 0, h.monitor.healthMonitorQueue.NumRequeues(job))
 	})
 
 	t.Run("marks MIG and subslice partitions UNKNOWN and requeues on subblock probe error", func(t *testing.T) {

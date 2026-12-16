@@ -80,6 +80,18 @@ spec:
           - --topology-worker-count=5
           - --enable-dashboard
           - --enable-linked-runner=false
+          # Only the controller may write the provisioning-backend and AIR identity annotations,
+          # so it needs the user it runs as: its service account here.
+          - --controller-username=system:serviceaccount:$(POD_NAMESPACE):$(SERVICE_ACCOUNT_NAME)
+        env:
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+          - name: SERVICE_ACCOUNT_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.serviceAccountName
         image: controller:latest
         name: manager
         ports: []

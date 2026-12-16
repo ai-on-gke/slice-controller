@@ -253,6 +253,32 @@ var _ = Describe("Slice Controller", func() {
 				return util.FindStateCondition(slice) == util.SliceNotCreated
 			})
 		})
+
+		It("should leave legacy dynamic-slicing slices unannotated during handleSliceInitialization when AIR is disabled", func() {
+			reconciler.UseAcceleratorInterconnectResource = false
+			dsSlice := &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-ds-stamp-init",
+					Namespace: "default",
+				},
+				Spec: slicev1beta1.SliceSpec{
+					Type:         slicev1beta1.TypeTpu7x,
+					Topology:     "2x2x2",
+					PartitionIds: []string{"p1"},
+				},
+			}
+			Expect(k8sClient.Create(ctx, dsSlice)).To(Succeed())
+			defer func() {
+				_ = k8sClient.Delete(ctx, dsSlice)
+			}()
+			_, err := reconciler.handleSliceInitialization(ctx, dsSlice)
+			Expect(err).NotTo(HaveOccurred())
+			fetchedDS := &slicev1beta1.Slice{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: dsSlice.Name, Namespace: "default"}, fetchedDS)).To(Succeed())
+			Expect(controllerutil.ContainsFinalizer(fetchedDS, sliceFinalizerName)).To(BeTrue())
+			Expect(fetchedDS.Annotations).NotTo(HaveKey(util.ProvisioningBackendAnnotationKey))
+			Expect(reconciler.getProvisioningBackend(fetchedDS)).To(Equal(util.ProvisioningBackendDS))
+		})
 	})
 
 	Context("Empty Slice", func() {

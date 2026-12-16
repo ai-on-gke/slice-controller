@@ -361,25 +361,25 @@ var _ = Describe("Slice Webhook", func() {
 			stampedSlice := oldSlice.DeepCopy()
 			stampedSlice.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
 			stampedSlice.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
-			_, err = v.ValidateUpdate(context.Background(), oldSlice, stampedSlice)
+			_, err = v.ValidateUpdate(controllerContext(), oldSlice, stampedSlice)
 			Expect(err).NotTo(HaveOccurred())
 
 			// 4. Mutating or removing interconnect-name or interconnect-zone once stamped should fail
 			mutatedZoneSlice := stampedSlice.DeepCopy()
 			mutatedZoneSlice.Annotations[util.AIRInterconnectZoneAnnotationKey] = "us-east1-c"
-			_, err = v.ValidateUpdate(context.Background(), stampedSlice, mutatedZoneSlice)
+			_, err = v.ValidateUpdate(controllerContext(), stampedSlice, mutatedZoneSlice)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectZoneAnnotationKey + " annotation is immutable"))
 
 			deletedNameSlice := stampedSlice.DeepCopy()
 			delete(deletedNameSlice.Annotations, util.AIRInterconnectNameAnnotationKey)
-			_, err = v.ValidateUpdate(context.Background(), stampedSlice, deletedNameSlice)
+			_, err = v.ValidateUpdate(controllerContext(), stampedSlice, deletedNameSlice)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectNameAnnotationKey + " annotation is immutable"))
 
 			mutatedNameSlice := stampedSlice.DeepCopy()
 			mutatedNameSlice.Annotations[util.AIRInterconnectNameAnnotationKey] = "different-name"
-			_, err = v.ValidateUpdate(context.Background(), stampedSlice, mutatedNameSlice)
+			_, err = v.ValidateUpdate(controllerContext(), stampedSlice, mutatedNameSlice)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring(util.AIRInterconnectNameAnnotationKey + " annotation is immutable"))
 
@@ -421,7 +421,7 @@ var _ = Describe("Slice Webhook", func() {
 				util.AIRInterconnectNameAnnotationKey: testInterconnectName,
 				util.AIRInterconnectZoneAnnotationKey: testInterconnectZone,
 			}
-			_, err = v.ValidateUpdate(context.Background(), existingDSSlice, dsWithIdentity)
+			_, err = v.ValidateUpdate(controllerContext(), existingDSSlice, dsWithIdentity)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
 
@@ -436,7 +436,7 @@ var _ = Describe("Slice Webhook", func() {
 			activeAirWithIdentity := activeAirSlice.DeepCopy()
 			activeAirWithIdentity.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
 			activeAirWithIdentity.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
-			_, err = v.ValidateUpdate(context.Background(), activeAirSlice, activeAirWithIdentity)
+			_, err = v.ValidateUpdate(controllerContext(), activeAirSlice, activeAirWithIdentity)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
 
@@ -446,7 +446,7 @@ var _ = Describe("Slice Webhook", func() {
 			deletingAirWithIdentity := deletingAirSlice.DeepCopy()
 			deletingAirWithIdentity.Annotations[util.AIRInterconnectNameAnnotationKey] = testInterconnectName
 			deletingAirWithIdentity.Annotations[util.AIRInterconnectZoneAnnotationKey] = testInterconnectZone
-			_, err = v.ValidateUpdate(context.Background(), deletingAirSlice, deletingAirWithIdentity)
+			_, err = v.ValidateUpdate(controllerContext(), deletingAirSlice, deletingAirWithIdentity)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
 
@@ -505,6 +505,72 @@ var _ = Describe("Slice Webhook", func() {
 			reactivatedAirSlice := hibernatedAirSlice.DeepCopy()
 			reactivatedAirSlice.Spec.PartitionIds = []string{"p2"}
 			_, err = v.ValidateUpdate(context.Background(), hibernatedAirSlice, reactivatedAirSlice)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("should let only the controller set, change or remove the AIR interconnect identity annotations", func() {
+			v.EnableSliceUpdate = true
+			v.SupportSubsliceUpdate = true
+
+			notCreated := []metav1.Condition{{
+				Type:   slicev1beta1.SliceStateConditionType,
+				Status: metav1.ConditionUnknown,
+				Reason: util.SliceNotCreated,
+			}}
+			airSlice := &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "air-identity",
+					Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+				},
+				Spec:   slicev1beta1.SliceSpec{Type: slicev1beta1.TypeTpu7x, Topology: "2x2x2", PartitionIds: []string{"p1"}},
+				Status: slicev1beta1.SliceStatus{Conditions: notCreated},
+			}
+			stamped := airSlice.DeepCopy()
+			stamped.Annotations[util.AIRInterconnectNameAnnotationKey] = "victim-air"
+			stamped.Annotations[util.AIRInterconnectZoneAnnotationKey] = "us-east1-b"
+
+			// A user can't stamp an identity (e.g. pointing at another Slice's interconnect), even when the
+			// controller would be allowed to.
+			for _, ctx := range []context.Context{context.Background(), userContext("alice@example.com")} {
+				_, err := v.ValidateUpdate(ctx, airSlice, stamped)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("AIR interconnect identity annotations are managed by the system"))
+			}
+			_, err := v.ValidateUpdate(controllerContext(), airSlice, stamped)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Once the interconnect is gone after N->0, only the controller can clear both annotations.
+			scaledDown := stamped.DeepCopy()
+			scaledDown.Spec.PartitionIds = nil
+			cleared := scaledDown.DeepCopy()
+			delete(cleared.Annotations, util.AIRInterconnectNameAnnotationKey)
+			delete(cleared.Annotations, util.AIRInterconnectZoneAnnotationKey)
+			_, err = v.ValidateUpdate(userContext("alice@example.com"), scaledDown, cleared)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("AIR interconnect identity annotations are managed by the system"))
+			_, err = v.ValidateUpdate(controllerContext(), scaledDown, cleared)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Clearing only one of them, or clearing while partitions are still assigned, stays forbidden.
+			nameOnlyCleared := scaledDown.DeepCopy()
+			delete(nameOnlyCleared.Annotations, util.AIRInterconnectNameAnnotationKey)
+			_, err = v.ValidateUpdate(controllerContext(), scaledDown, nameOnlyCleared)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+			clearedWithPartitions := stamped.DeepCopy()
+			delete(clearedWithPartitions.Annotations, util.AIRInterconnectNameAnnotationKey)
+			delete(clearedWithPartitions.Annotations, util.AIRInterconnectZoneAnnotationKey)
+			_, err = v.ValidateUpdate(controllerContext(), stamped, clearedWithPartitions)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("annotation is immutable"))
+
+			// After clearing, the controller can stamp a new identity in another zone on 0->N.
+			reactivated := cleared.DeepCopy()
+			reactivated.Spec.PartitionIds = []string{"p2"}
+			restamped := reactivated.DeepCopy()
+			restamped.Annotations[util.AIRInterconnectNameAnnotationKey] = "air-identity-new"
+			restamped.Annotations[util.AIRInterconnectZoneAnnotationKey] = "us-central1-a"
+			_, err = v.ValidateUpdate(controllerContext(), reactivated, restamped)
 			Expect(err).NotTo(HaveOccurred())
 		})
 	})

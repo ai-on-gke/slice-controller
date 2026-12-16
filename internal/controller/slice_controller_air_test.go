@@ -259,7 +259,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().UnlabelNodeGroup(gomock.Any(), gomock.Any(), "p-air-1").Return(nil).Times(1)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", expectedInterconnectName).
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: expectedInterconnectName,
+				Name:        expectedInterconnectName,
+				Description: string(airSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusActive),
 				},
@@ -279,7 +280,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-1"}, gomock.Any(), false).Return(true, nil).Times(2)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", expectedInterconnectName).
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: expectedInterconnectName,
+				Name:        expectedInterconnectName,
+				Description: string(airSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusDeactivating),
 				},
@@ -866,7 +868,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-stamped"}, gomock.Any(), false).Return(true, nil).Times(1)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "test-air-stamped-ic").
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: "test-air-stamped-ic",
+				Name:        "test-air-stamped-ic",
+				Description: string(stampedSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusActivating),
 				},
@@ -886,7 +889,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-stamped"}, gomock.Any(), false).Return(true, nil).Times(1)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "test-air-stamped-ic").
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: "test-air-stamped-ic",
+				Name:        "test-air-stamped-ic",
+				Description: string(stampedSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusActive),
 				},
@@ -911,7 +915,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-stamped"}, gomock.Any(), false).Return(true, nil).Times(1)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "test-air-stamped-ic").
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: "test-air-stamped-ic",
+				Name:        "test-air-stamped-ic",
+				Description: string(stampedSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusDeactivating),
 				},
@@ -934,6 +939,125 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 
 		err = k8sClient.Get(ctx, req.NamespacedName, fetched)
 		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+	})
+
+	It("should not delete an AcceleratorInterconnect the Slice doesn't own when deleting the Slice", func() {
+		foreignSlice := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       "test-air-delete-foreign",
+				Namespace:  "default",
+				Finalizers: []string{sliceFinalizerName},
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey: "other-slice-ic",
+					util.AIRInterconnectZoneAnnotationKey: "us-east1-b",
+				},
+			},
+			Spec: slicev1beta1.SliceSpec{
+				Type:         slicev1beta1.TypeTpu7x,
+				Topology:     "2x2x2",
+				PartitionIds: []string{"p-air-foreign"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, foreignSlice)).To(Succeed())
+		req := reconcile.Request{NamespacedName: types.NamespacedName{Name: foreignSlice.Name, Namespace: "default"}}
+		_, err := util.PatchSliceCondition(ctx, k8sClient, foreignSlice, slicev1beta1.SliceStateConditionType, metav1.ConditionUnknown, util.SliceNotCreated, "", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Delete(ctx, foreignSlice)).To(Succeed())
+
+		mockRelationalCache.EXPECT().GetSliceInfo(foreignSlice.Name).Return(cache.SliceInfo{}, false).Times(1)
+		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-foreign"}, gomock.Any(), false).Return(true, nil).Times(1)
+		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "other-slice-ic").
+			Return(&previewcompute.AcceleratorInterconnect{
+				Name:        "other-slice-ic",
+				Description: "uid-of-another-slice",
+				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
+					State: string(util.MMIGHealthStatusActive),
+				},
+			}, nil).Times(1)
+		mockGCEHelper.EXPECT().DeleteAcceleratorInterconnect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		mockRelationalCache.EXPECT().DeleteSlice(foreignSlice.Name).Return(nil).Times(1)
+
+		res, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(Equal(ctrl.Result{}))
+
+		err = k8sClient.Get(ctx, req.NamespacedName, &slicev1beta1.Slice{})
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+	})
+
+	It("should not delete an AcceleratorInterconnect the Slice doesn't own during an N->0 update", func() {
+		reconciler.EnableSliceUpdate = true
+
+		foreignSlice := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       "test-air-n-to-zero-foreign",
+				Namespace:  "default",
+				Finalizers: []string{sliceFinalizerName},
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey:       util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey:       "other-slice-ic",
+					util.AIRInterconnectZoneAnnotationKey:       "us-east1-b",
+					util.SubsliceProvisionedPartitionAnnotation: "p-air-foreign-scale",
+				},
+			},
+			Spec: slicev1beta1.SliceSpec{
+				Type:         slicev1beta1.TypeTpu7x,
+				Topology:     "2x2x2",
+				PartitionIds: []string{"p-air-foreign-scale"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, foreignSlice)).To(Succeed())
+		req := reconcile.Request{NamespacedName: types.NamespacedName{Name: foreignSlice.Name, Namespace: "default"}}
+		defer func() {
+			fetched := &slicev1beta1.Slice{}
+			if err := k8sClient.Get(ctx, req.NamespacedName, fetched); err == nil {
+				patch := client.MergeFrom(fetched.DeepCopy())
+				controllerutil.RemoveFinalizer(fetched, sliceFinalizerName)
+				_ = k8sClient.Patch(ctx, fetched, patch)
+			}
+			_ = k8sClient.Delete(ctx, foreignSlice)
+		}()
+
+		fetched := &slicev1beta1.Slice{}
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		_, err := util.PatchSliceCondition(ctx, k8sClient, fetched, slicev1beta1.SliceStateConditionType, metav1.ConditionTrue, string(util.MMIGHealthStatusActive), "", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		patchStatus := client.MergeFrom(fetched.DeepCopy())
+		fetched.Status.ObservedGeneration = fetched.Generation
+		Expect(k8sClient.Status().Patch(ctx, fetched, patchStatus)).To(Succeed())
+
+		patchSpec := client.MergeFrom(fetched.DeepCopy())
+		fetched.Spec.PartitionIds = []string{}
+		Expect(k8sClient.Patch(ctx, fetched, patchSpec)).To(Succeed())
+
+		mockRelationalCache.EXPECT().GetSliceInfo(foreignSlice.Name).Return(cache.SliceInfo{
+			Name: foreignSlice.Name, PartitionIDs: []string{"p-air-foreign-scale"}, Topology: "2x2x2",
+		}, true).Times(1)
+		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-foreign-scale"}, gomock.Any(), false).Return(true, nil).Times(1)
+		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "other-slice-ic").
+			Return(&previewcompute.AcceleratorInterconnect{
+				Name:        "other-slice-ic",
+				Description: "uid-of-another-slice",
+				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
+					State: string(util.MMIGHealthStatusActive),
+				},
+			}, nil).Times(1)
+		mockGCEHelper.EXPECT().DeleteAcceleratorInterconnect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		mockRelationalCache.EXPECT().DeleteSlice(foreignSlice.Name).Return(nil).Times(1)
+
+		res, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		Expect(fetched.Status.ObservedGeneration).To(Equal(fetched.Generation))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectNameAnnotationKey))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectZoneAnnotationKey))
+		cond := meta.FindStatusCondition(fetched.Status.Conditions, slicev1beta1.SliceStateConditionType)
+		Expect(cond).NotTo(BeNil())
+		Expect(cond.Reason).To(Equal(util.SliceNotCreated))
 	})
 
 	It("should return error and retain finalizer on Reconcile if interconnect-zone annotation is missing", func() {
@@ -1249,7 +1373,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		mockKubeHelper.EXPECT().UnlabelNodeGroup(gomock.Any(), gomock.Any(), "p-air-scale").Return(nil).Times(1)
 		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", expectedInterconnectName).
 			Return(&previewcompute.AcceleratorInterconnect{
-				Name: expectedInterconnectName,
+				Name:        expectedInterconnectName,
+				Description: string(airUpdateSlice.UID),
 				Status: &previewcompute.AcceleratorInterconnectAcceleratorInterconnectStatus{
 					State: string(util.MMIGHealthStatusActive),
 				},
@@ -1275,8 +1400,9 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		Expect(controllerutil.ContainsFinalizer(fetched, sliceFinalizerName)).To(BeTrue())
 		Expect(fetched.Status.ObservedGeneration).To(Equal(fetched.Generation))
 		Expect(fetched.Annotations).NotTo(HaveKey(util.SubsliceProvisionedPartitionAnnotation))
-		Expect(fetched.Annotations[util.AIRInterconnectNameAnnotationKey]).To(Equal(expectedInterconnectName))
-		Expect(fetched.Annotations[util.AIRInterconnectZoneAnnotationKey]).To(Equal("us-east1-b"))
+		// The interconnect identity is cleared so that a later 0->N can stamp one for partitions in another zone.
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectNameAnnotationKey))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectZoneAnnotationKey))
 
 		readyCond := meta.FindStatusCondition(fetched.Status.Conditions, slicev1beta1.SliceStateConditionType)
 		Expect(readyCond).NotTo(BeNil())
@@ -1296,7 +1422,8 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		Expect(k8sClient.Patch(ctx, fetched, patchReactivate)).To(Succeed())
 
 		mockRelationalCache.EXPECT().GetSliceInfo(airUpdateSlice.Name).Return(cache.SliceInfo{}, false).Times(1)
-		mockRelationalCache.EXPECT().GetMIGByPartitionID("p-air-scale").Return(migInfo, true).Times(1)
+		// Reactivation stamps the interconnect identity again (the N->0 update cleared it), which resolves the MIG once more.
+		mockRelationalCache.EXPECT().GetMIGByPartitionID("p-air-scale").Return(migInfo, true).Times(2)
 		mockRelationalCache.EXPECT().AddSlice(airUpdateSlice.Name, []string{"p-air-scale"}, "2x2x2").Return(nil).Times(1)
 		mockGCEHelper.EXPECT().CreateAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", gomock.Any(), reconciler.ClusterHash).Return(nil).Times(1)
 		expectActivatingAirAfterInsert(mockGCEHelper, req.NamespacedName)
@@ -1307,11 +1434,156 @@ var _ = Describe("AIR Slice Reconciliation", func() {
 		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
 		Expect(fetched.Status.ObservedGeneration).To(Equal(fetched.Generation))
 		Expect(fetched.Annotations[util.SubsliceProvisionedPartitionAnnotation]).To(Equal("p-air-scale"))
+		Expect(fetched.Annotations[util.AIRInterconnectNameAnnotationKey]).To(Equal(expectedInterconnectName))
+		Expect(fetched.Annotations[util.AIRInterconnectZoneAnnotationKey]).To(Equal("us-east1-b"))
 		readyCond = meta.FindStatusCondition(fetched.Status.Conditions, slicev1beta1.SliceStateConditionType)
 		Expect(readyCond).NotTo(BeNil())
 		Expect(readyCond.Reason).To(Equal(string(util.MMIGHealthStatusActivating)))
 	})
+
+	It("should recover cleanly if N->0 annotation clearing or final observedGeneration status patch fails", func() {
+		reconciler.EnableSliceUpdate = true
+
+		retrySlice := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       "test-air-n-to-zero-patch-retry",
+				Namespace:  "default",
+				Finalizers: []string{sliceFinalizerName},
+				Annotations: map[string]string{
+					util.ProvisioningBackendAnnotationKey:       util.ProvisioningBackendAIR,
+					util.AIRInterconnectNameAnnotationKey:       "test-air-retry-ic",
+					util.AIRInterconnectZoneAnnotationKey:       "us-east1-b",
+					util.SubsliceProvisionedPartitionAnnotation: "p-air-retry",
+				},
+			},
+			Spec: slicev1beta1.SliceSpec{
+				Type:         slicev1beta1.TypeTpu7x,
+				Topology:     "2x2x2",
+				PartitionIds: []string{"p-air-retry"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, retrySlice)).To(Succeed())
+		req := reconcile.Request{NamespacedName: types.NamespacedName{Name: retrySlice.Name, Namespace: "default"}}
+		defer func() {
+			reconciler.Client = k8sClient
+			fetched := &slicev1beta1.Slice{}
+			if err := k8sClient.Get(ctx, req.NamespacedName, fetched); err == nil {
+				patch := client.MergeFrom(fetched.DeepCopy())
+				controllerutil.RemoveFinalizer(fetched, sliceFinalizerName)
+				_ = k8sClient.Patch(ctx, fetched, patch)
+			}
+			_ = k8sClient.Delete(ctx, retrySlice)
+		}()
+
+		// Put the Slice in DEACTIVATING with ObservedGeneration == Generation, then scale down N -> 0.
+		fetched := &slicev1beta1.Slice{}
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		_, err := util.PatchSliceCondition(ctx, k8sClient, fetched, slicev1beta1.SliceStateConditionType, metav1.ConditionFalse, string(util.AIRStateDeactivating), "Deactivating", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		patchObs := client.MergeFrom(fetched.DeepCopy())
+		fetched.Status.ObservedGeneration = fetched.Generation
+		Expect(k8sClient.Status().Patch(ctx, fetched, patchObs)).To(Succeed())
+
+		patchSpec := client.MergeFrom(fetched.DeepCopy())
+		fetched.Spec.PartitionIds = []string{}
+		Expect(k8sClient.Patch(ctx, fetched, patchSpec)).To(Succeed())
+		Expect(fetched.Generation).To(BeNumerically(">", fetched.Status.ObservedGeneration))
+
+		interceptClient := &airPatchInterceptClient{Client: k8sClient}
+		reconciler.Client = interceptClient
+
+		// Reconcile 1: conditions patch to SliceNotCreated succeeds, but clearing annotations fails.
+		interceptClient.failNextPatch = errors.New("injected metadata patch failure")
+		mockRelationalCache.EXPECT().GetSliceInfo(retrySlice.Name).Return(cache.SliceInfo{
+			Name: retrySlice.Name, PartitionIDs: []string{"p-air-retry"}, Topology: "2x2x2",
+		}, true).Times(1)
+		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-retry"}, gomock.Any(), false).Return(true, nil).Times(1)
+		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "test-air-retry-ic").
+			Return(nil, nil).Times(1)
+		mockRelationalCache.EXPECT().DeleteSlice(retrySlice.Name).Return(nil).Times(1)
+
+		_, err = reconciler.Reconcile(ctx, req)
+		Expect(err).To(MatchError(ContainSubstring("injected metadata patch failure")))
+
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		Expect(util.FindStateCondition(fetched)).To(Equal(util.SliceNotCreated))
+		Expect(fetched.Annotations[util.AIRInterconnectNameAnnotationKey]).To(Equal("test-air-retry-ic"))
+		Expect(fetched.Annotations[util.AIRInterconnectZoneAnnotationKey]).To(Equal("us-east1-b"))
+		Expect(fetched.Status.ObservedGeneration).To(BeNumerically("<", fetched.Generation))
+
+		// Reconcile 2: identity is still set -> re-entry GETs 404, clears annotations, then final ObservedGeneration status patch fails.
+		interceptClient.failNextStatusPatch = errors.New("injected observedGeneration status patch failure")
+		mockRelationalCache.EXPECT().GetSliceInfo(retrySlice.Name).Return(cache.SliceInfo{}, false).Times(1)
+		mockKubeHelper.EXPECT().CheckNodeLabels(gomock.Any(), []string{"p-air-retry"}, gomock.Any(), false).Return(true, nil).Times(1)
+		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), "test-project", "us-east1-b", "test-air-retry-ic").
+			Return(nil, nil).Times(1)
+		mockRelationalCache.EXPECT().DeleteSlice(retrySlice.Name).Return(nil).Times(1)
+
+		_, err = reconciler.Reconcile(ctx, req)
+		Expect(err).To(MatchError(ContainSubstring("injected observedGeneration status patch failure")))
+
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		Expect(util.FindStateCondition(fetched)).To(Equal(util.SliceNotCreated))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectNameAnnotationKey))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.AIRInterconnectZoneAnnotationKey))
+		Expect(fetched.Annotations).NotTo(HaveKey(util.SubsliceProvisionedPartitionAnnotation))
+		Expect(fetched.Status.ObservedGeneration).To(BeNumerically("<", fetched.Generation))
+
+		// Reconcile 3: identity is already cleared and condition is SliceNotCreated -> neverCreatedInGCE is true
+		// (no GCE GET needed) and ObservedGeneration advances cleanly.
+		// GetSliceInfo is called once by cacheSyncUpAir and once by getEffectiveAirPartitions (since
+		// both provisioned-partition and spec.partitionIds are now empty).
+		mockRelationalCache.EXPECT().GetSliceInfo(retrySlice.Name).Return(cache.SliceInfo{}, false).Times(2)
+		mockGCEHelper.EXPECT().GetAcceleratorInterconnect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+		mockRelationalCache.EXPECT().DeleteSlice(retrySlice.Name).Return(nil).Times(1)
+
+		res, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(Equal(ctrl.Result{}))
+
+		Expect(k8sClient.Get(ctx, req.NamespacedName, fetched)).To(Succeed())
+		Expect(fetched.Status.ObservedGeneration).To(Equal(fetched.Generation))
+		Expect(util.FindStateCondition(fetched)).To(Equal(util.SliceNotCreated))
+		Expect(controllerutil.ContainsFinalizer(fetched, sliceFinalizerName)).To(BeTrue())
+	})
 })
+
+type airPatchInterceptClient struct {
+	client.Client
+	failNextPatch       error
+	failNextStatusPatch error
+}
+
+func (c *airPatchInterceptClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+	if c.failNextPatch != nil {
+		err := c.failNextPatch
+		c.failNextPatch = nil
+		return err
+	}
+	return c.Client.Patch(ctx, obj, patch, opts...)
+}
+
+func (c *airPatchInterceptClient) Status() client.StatusWriter {
+	return &airStatusPatchInterceptWriter{
+		StatusWriter: c.Client.Status(),
+		parent:       c,
+	}
+}
+
+type airStatusPatchInterceptWriter struct {
+	client.StatusWriter
+	parent *airPatchInterceptClient
+}
+
+func (w *airStatusPatchInterceptWriter) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+	if w.parent.failNextStatusPatch != nil {
+		err := w.parent.failNextStatusPatch
+		w.parent.failNextStatusPatch = nil
+		return err
+	}
+	return w.StatusWriter.Patch(ctx, obj, patch, opts...)
+}
 
 // expectActivatingAirAfterInsert mocks the real-time AcceleratorInterconnect GET issued by
 // handleAirSliceFormation right after a successful insert, returning an ACTIVATING interconnect

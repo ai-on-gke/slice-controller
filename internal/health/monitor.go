@@ -380,15 +380,21 @@ func (m *Monitor) syncMigHealth(ctx context.Context, migURL string) error {
 	// Get the accelerator topology health from GCE.
 	var topologyHealthInfo cache.AcceleratorTopologies
 	airMIG := m.isAIRMIG(ctx, migInfo)
+	var subblocks []string
 	if airMIG {
-		subblocks := extractSubblocksFromMIG(migInfo, m.projectNumber, zone)
+		subblocks = extractSubblocksFromMIG(migInfo, m.projectNumber, zone)
 		if len(subblocks) == 0 {
-			err = fmt.Errorf("missing reservation subblock labels (%s, %s, %s) on nodes in MIG %s",
-				ReservationNameLabel, ReservationBlocksLabel, ReservationSubblocksLabel, migURL)
-		} else {
-			partitionIDs := extractPartitionIDsFromMIG(migInfo)
-			topologyHealthInfo, err = m.GCEClient.QueryFormability(ctx, m.projectNumber, zone, migName, subblocks, partitionIDs)
+			// QueryFormability needs the reservation sub-block, which is unknown e.g. for node pools whose
+			// reservation affinity doesn't name a sub-block until node-annotator labels the nodes. Read partition
+			// health with the legacy topology API instead of failing.
+			logger.V(1).Info("No reservation sub-block on the MIG's nodes; using the legacy topology API",
+				"labels", []string{ReservationSubblockNameLabel, ReservationSubblocksLabel})
+			airMIG = false
 		}
+	}
+	if airMIG {
+		partitionIDs := extractPartitionIDsFromMIG(migInfo)
+		topologyHealthInfo, err = m.GCEClient.QueryFormability(ctx, m.projectNumber, zone, migName, subblocks, partitionIDs)
 	} else {
 		topologyHealthInfo, err = m.GCEClient.GetAvailableAcceleratorTopologies(ctx, m.projectNumber, zone, migName)
 	}

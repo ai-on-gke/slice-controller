@@ -684,9 +684,19 @@ func (c *gceClientImpl) CreateAcceleratorInterconnect(ctx context.Context, proje
 		slice.Annotations[util.SubsliceLastOpAnnotation] = op.Name
 		if op.Status != util.OperationDone {
 			if err := c.waitForOperationWithTimeout(ctx, projectID, zone, op.Name, c.GetZonalOperation, airInsertOpTimeout, airInsertPollInterval); err != nil {
+				// Only a finished operation with errors proves that GCE rejected the insert. Any other wait
+				// error (timeout, or failing to poll the operation status — e.g. 401/403/quota exceeded, 5xx,
+				// 429, or network errors) leaves the outcome unknown while GCE may still be forming the
+				// interconnect: keep the operation annotation and report it as a timeout so the reconciler
+				// decides from the real-time AcceleratorInterconnect.
+				var opFailure *util.GCEOperationFailureError
+				if errors.As(err, &opFailure) {
+					delete(slice.Annotations, util.SubsliceLastOpAnnotation)
+					return &util.OperationError{Err: fmt.Errorf("failed waiting for accelerator interconnect insert operation %q: %w", op.Name, err)}
+				}
 				var timeoutErr *util.TimeoutError
 				if !errors.As(err, &timeoutErr) {
-					delete(slice.Annotations, util.SubsliceLastOpAnnotation)
+					err = &util.TimeoutError{Message: fmt.Sprintf("could not confirm accelerator interconnect insert operation %q: %v", op.Name, err)}
 				}
 				return &util.OperationError{Err: fmt.Errorf("failed waiting for accelerator interconnect insert operation %q: %w", op.Name, err)}
 			}

@@ -55,6 +55,12 @@ const (
 	ReservationBlocksLabel = "cloud.google.com/reservation-blocks"
 	// Reservation Subblock name within the reservation block.
 	ReservationSubblocksLabel = "cloud.google.com/reservation-subblocks"
+	// ReservationBlockNameLabel and ReservationSubblockNameLabel are set by node-annotator from the reservation
+	// block/sub-block the VM actually consumes (resourceStatus.reservationConsumptionInfo), so they exist even
+	// when the node pool's reservation affinity only names the reservation or a block. They appear after the
+	// node registers.
+	ReservationBlockNameLabel    = "cloud.google.com/reservation-block-name"
+	ReservationSubblockNameLabel = "cloud.google.com/reservation-subblock-name"
 	// Reservation Block Hash ID that the node pool is associated with.
 	ReservationBlockIDLabel = "cloud.google.com/gce-topology-block"
 )
@@ -429,8 +435,8 @@ func (ni *NodeInformer) UpdateNodeInRelationalCache(ctx context.Context, node *c
 	}
 	reservationProject := node.Labels[ReservationProjectLabel]
 	reservationName := node.Labels[ReservationNameLabel]
-	reservationBlock := node.Labels[ReservationBlocksLabel]
-	reservationSubblock := node.Labels[ReservationSubblocksLabel]
+	reservationBlock := firstNonEmptyLabel(node, ReservationBlockNameLabel, ReservationBlocksLabel)
+	reservationSubblock := firstNonEmptyLabel(node, ReservationSubblockNameLabel, ReservationSubblocksLabel)
 	reservationBlockID := node.Labels[ReservationBlockIDLabel]
 	nodePoolName := node.Labels[NodePoolLabel]
 	uniqueTopologyPartitionIds := ni.extractTopologyUniquePartitionIds(node)
@@ -558,7 +564,8 @@ func (ni *NodeInformer) computeNodeHash(node *corev1.Node) (string, error) {
 		}
 	}
 
-	for _, labelKey := range []string{ReservationProjectLabel, ReservationBlocksLabel, ReservationSubblocksLabel} {
+	for _, labelKey := range []string{ReservationProjectLabel, ReservationBlocksLabel, ReservationSubblocksLabel,
+		ReservationBlockNameLabel, ReservationSubblockNameLabel} {
 		if val := node.Labels[labelKey]; val != "" {
 			parts = append(parts, labelKey+"="+val)
 		}
@@ -605,4 +612,14 @@ func (ni *NodeInformer) executeNodeRemoval(node *corev1.Node, logger logr.Logger
 // NeedLeaderElection indicates whether this informer requires leader election.
 func (ni *NodeInformer) NeedLeaderElection() bool {
 	return true
+}
+
+// firstNonEmptyLabel returns the value of the first of keys that is set on the node.
+func firstNonEmptyLabel(node *corev1.Node, keys ...string) string {
+	for _, key := range keys {
+		if val := node.Labels[key]; val != "" {
+			return val
+		}
+	}
+	return ""
 }

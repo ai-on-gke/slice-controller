@@ -20,8 +20,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -251,6 +251,33 @@ func getAnnotation(slice *slicev1beta1.Slice, key string) string {
 	return slice.Annotations[key]
 }
 
+// validateAIRIdentityWriter rejects setting, changing or removing the AIR interconnect identity
+// annotations unless the request comes from the controller: the controller deletes the interconnect they
+// name, so users must not be able to point them at another interconnect.
+func (v *SliceCustomValidator) validateAIRIdentityWriter(ctx context.Context, oldSlice, slice *slicev1beta1.Slice) error {
+	changed := false
+	for _, key := range []string{util.AIRInterconnectNameAnnotationKey, util.AIRInterconnectZoneAnnotationKey} {
+		if getAnnotation(oldSlice, key) != getAnnotation(slice, key) {
+			changed = true
+		}
+	}
+	if !changed || v.isControllerRequest(ctx) {
+		return nil
+	}
+	slicelog.Info("Rejected a change of the AIR interconnect identity annotations: only the controller can make it", "name", slice.GetName())
+	return field.Forbidden(field.NewPath("metadata", "annotations"),
+		"AIR interconnect identity annotations are managed by the system and can't be set, changed or removed")
+}
+
+// isControllerRequest reports whether the admission request in ctx comes from the controller's user.
+func (v *SliceCustomValidator) isControllerRequest(ctx context.Context) bool {
+	if v.ControllerUsername == "" {
+		return false
+	}
+	req, err := admission.RequestFromContext(ctx)
+	return err == nil && req.UserInfo.Username == v.ControllerUsername
+}
+
 func validateImmutableAnnotations(oldSlice, slice *slicev1beta1.Slice) error {
 	stateReason := util.FindStateCondition(oldSlice)
 	hasStateCondition := stateReason != ""
@@ -270,6 +297,15 @@ func validateImmutableAnnotations(oldSlice, slice *slicev1beta1.Slice) error {
 		getAnnotation(slice, util.AIRInterconnectNameAnnotationKey) != "" &&
 		getAnnotation(slice, util.AIRInterconnectZoneAnnotationKey) != ""
 
+	// After an N->0 update has torn the interconnect down, the controller clears both identity annotations
+	// together so that a later 0->N can stamp a new identity (e.g. partitions in another zone).
+	canClearAIRIdentity := util.IsAIRBackend(oldSlice) &&
+		!isDeleting &&
+		len(oldSlice.Spec.PartitionIds) == 0 &&
+		len(slice.Spec.PartitionIds) == 0 &&
+		getAnnotation(slice, util.AIRInterconnectNameAnnotationKey) == "" &&
+		getAnnotation(slice, util.AIRInterconnectZoneAnnotationKey) == ""
+
 	for _, key := range []string{
 		util.AIRInterconnectNameAnnotationKey,
 		util.AIRInterconnectZoneAnnotationKey,
@@ -277,6 +313,9 @@ func validateImmutableAnnotations(oldSlice, slice *slicev1beta1.Slice) error {
 		oldVal := getAnnotation(oldSlice, key)
 		newVal := getAnnotation(slice, key)
 		if oldVal == newVal {
+			continue
+		}
+		if oldVal != "" && newVal == "" && canClearAIRIdentity {
 			continue
 		}
 		if oldVal != "" || !canStampAIRIdentity {
@@ -322,35 +361,15 @@ func (v *SliceCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newOb
 		getAnnotation(oldSlice, util.ProvisioningBackendAnnotationKey), getAnnotation(slice, util.ProvisioningBackendAnnotationKey)); err != nil {
 		return nil, err
 	}
+	if err := v.validateAIRIdentityWriter(ctx, oldSlice, slice); err != nil {
+		return nil, err
+	}
 	if err := validateImmutableAnnotations(oldSlice, slice); err != nil {
 		return nil, err
 	}
 
-	// Reject N->M partition updates for AIR-managed slices (only 0->N and N->0 are supported for AIR).
-	if util.IsAIRBackend(slice) || util.IsAIRBackend(oldSlice) {
-		if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) &&
-			!isAIRPartitionUpdateAllowed(oldSlice, slice) {
-			return nil, fmt.Errorf("slice partition update is not supported for slice %s", slice.Name)
-		}
-	}
-
-	// If slice update is disabled, block any change to PartitionIds
-	if !v.EnableSliceUpdate {
-		if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) {
-			return nil, fmt.Errorf("slice update is disabled; cannot update partitionIds")
-		}
-	}
-
-	// Reject sub-slice updates
-	if util.IsSubslice(&slice.Spec) {
-		if !v.SupportSubsliceUpdate && !isAIRPartitionUpdateAllowed(oldSlice, slice) {
-			if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) {
-				return nil, fmt.Errorf("updating partitions for sub-slice is not supported for now")
-			}
-		}
-	}
-
-	// Enforce immutability of specific spec fields
+	// Enforce immutability of specific spec fields before backend-specific partition checks so
+	// mutating type/topology alongside partitionIds reports the immutability error first.
 	if slice.Spec.Topology != oldSlice.Spec.Topology {
 		return nil, fmt.Errorf("topology is immutable, cannot change from %s to %s", oldSlice.Spec.Topology, slice.Spec.Topology)
 	}
@@ -358,26 +377,53 @@ func (v *SliceCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newOb
 		return nil, fmt.Errorf("type is immutable, cannot change from %s to %s", oldSlice.Spec.Type, slice.Spec.Type)
 	}
 
-	oldCount := len(oldSlice.Spec.PartitionIds)
-	newCount := len(slice.Spec.PartitionIds)
-
-	// Enforce 0->N or N->0 transitions for partitionIds
-	if oldCount > 0 && newCount > 0 {
-		if !reflect.DeepEqual(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds) {
-			if !(v.SupportSubsliceUpdate && util.IsSubslice(&slice.Spec)) {
-				return nil, fmt.Errorf("updating partitions from N to M is not supported; only 0 to N or N to 0 transitions are allowed")
-			}
-		}
+	if err := v.validatePartitionUpdate(oldSlice, slice); err != nil {
+		return nil, err
 	}
 
 	// Sub-slice specific validations
 	if util.IsSubslice(&slice.Spec) {
-		if newCount > 1 {
+		if len(slice.Spec.PartitionIds) > 1 {
 			return nil, fmt.Errorf("sub-slice cannot have more than 1 partition")
 		}
 	}
 
 	return nil, validateSlice(slice)
+}
+
+func (v *SliceCustomValidator) validatePartitionUpdate(oldSlice, slice *slicev1beta1.Slice) error {
+	partitionsChanged := !slices.Equal(oldSlice.Spec.PartitionIds, slice.Spec.PartitionIds)
+	if !partitionsChanged {
+		return nil
+	}
+
+	// If slice update is disabled, block any change to PartitionIds
+	if !v.EnableSliceUpdate {
+		return fmt.Errorf("slice update is disabled; cannot update partitionIds")
+	}
+
+	isAIR := util.IsAIRBackend(slice) || util.IsAIRBackend(oldSlice)
+
+	// Reject unsupported AIR partition updates (only 0->N and N->0 are supported for AIR).
+	if isAIR && !isAIRPartitionUpdateAllowed(oldSlice, slice) {
+		return fmt.Errorf("slice partition update is not supported for slice %s", slice.Name)
+	}
+
+	// Reject GCE sub-slice updates when disabled (AIR handles sub-slices via 0 <-> N).
+	if util.IsSubslice(&slice.Spec) {
+		if !v.SupportSubsliceUpdate && !isAIRPartitionUpdateAllowed(oldSlice, slice) {
+			return fmt.Errorf("updating partitions for sub-slice is not supported for now")
+		}
+	}
+
+	// Enforce 0->N or N->0 transitions for partitionIds
+	if len(oldSlice.Spec.PartitionIds) > 0 && len(slice.Spec.PartitionIds) > 0 {
+		if !(v.SupportSubsliceUpdate && util.IsSubslice(&slice.Spec)) {
+			return fmt.Errorf("updating partitions from N to M is not supported; only 0 to N or N to 0 transitions are allowed")
+		}
+	}
+
+	return nil
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type Slice.

@@ -453,6 +453,11 @@ func (r *SliceReconciler) handleAirSliceScaleDownToZero(ctx context.Context, sli
 			log.Error(getErr, "Failed to get real-time AcceleratorInterconnect state from GCE during N->0 update")
 			return ctrl.Result{}, getErr
 		}
+		if air != nil && !airOwnedBySlice(air, slice) {
+			log.Info("WARNING: AcceleratorInterconnect named by the Slice is not owned by it; not deleting it during N->0 update",
+				"interconnect", interconnectName, "zone", zone, "owner", air.Description, "sliceUID", slice.UID)
+			air = nil
+		}
 		if air != nil {
 			gceState := ""
 			if air.Status != nil {
@@ -488,41 +493,52 @@ func (r *SliceReconciler) handleAirSliceScaleDownToZero(ctx context.Context, sli
 		log.Error(err, "Failed to remove AIR slice from relational cache after N->0 update")
 	}
 
-	// 4. Clear provisioned-partition and last-operation-id annotations
+	// 4. Patch conditions to the hibernated state (SliceNotCreated / NodeLabelIsRemoved) before clearing
+	// interconnect identity annotations and advancing ObservedGeneration. Ordering these three writes keeps
+	// every intermediate state re-enterable on error or deletion:
+	// - conditions patched, identity still set: re-entry GETs 404 and continues;
+	// - identity cleared, ObservedGeneration not yet advanced: neverCreatedInGCE is true and re-entry continues.
+	if err := r.patchAirHibernatedConditions(ctx, slice); err != nil {
+		log.Error(err, "Failed to patch AIR slice conditions after N->0 update")
+		return ctrl.Result{}, err
+	}
+
+	// 5. Clear provisioned-partition, last-operation-id and interconnect identity annotations
 	if err := r.clearAirProvisionedAnnotations(ctx, slice); err != nil {
 		log.Error(err, "Failed to clear provisioned annotations on AIR slice after N->0 update")
 		return ctrl.Result{}, err
 	}
 
-	// 5. Status Update (Hibernated State) while preserving finalizer
-	baseSlice := slice.DeepCopy()
-	readyCondition := metav1.Condition{
-		Type:               slicev1beta1.SliceStateConditionType,
-		Status:             metav1.ConditionUnknown,
-		LastTransitionTime: metav1.Now(),
-		Reason:             util.SliceNotCreated,
-		Message:            "Slice update completed successfully",
-	}
-	meta.SetStatusCondition(&slice.Status.Conditions, readyCondition)
-
-	nodeLabeledCondition := metav1.Condition{
-		Type:               util.NodeLabeled,
-		Status:             metav1.ConditionFalse,
-		LastTransitionTime: metav1.Now(),
-		Reason:             util.NodeLabelIsRemoved,
-		Message:            util.NodeLabelingCompleted,
-	}
-	meta.SetStatusCondition(&slice.Status.Conditions, nodeLabeledCondition)
-
-	slice.Status.ObservedGeneration = expectedGeneration
-
-	if err := r.Status().Patch(ctx, slice, client.MergeFrom(baseSlice)); err != nil {
-		log.Error(err, "Failed to patch AIR slice status after N->0 update success")
+	// 6. Advance ObservedGeneration last so any earlier failure causes the next reconcile to re-enter N->0.
+	if _, err := r.patchObservedGeneration(ctx, slice, expectedGeneration); err != nil {
+		log.Error(err, "Failed to patch AIR slice observedGeneration after N->0 update")
 		return ctrl.Result{}, err
 	}
 
 	log.Info("AIR slice N->0 update complete.")
 	return ctrl.Result{}, nil
+}
+
+func (r *SliceReconciler) patchAirHibernatedConditions(ctx context.Context, slice *slicev1beta1.Slice) error {
+	baseSlice := slice.DeepCopy()
+	readyChanged := meta.SetStatusCondition(&slice.Status.Conditions, metav1.Condition{
+		Type:               slicev1beta1.SliceStateConditionType,
+		Status:             metav1.ConditionUnknown,
+		LastTransitionTime: metav1.Now(),
+		Reason:             util.SliceNotCreated,
+		Message:            "Slice update completed successfully",
+	})
+	nodeChanged := meta.SetStatusCondition(&slice.Status.Conditions, metav1.Condition{
+		Type:               util.NodeLabeled,
+		Status:             metav1.ConditionFalse,
+		LastTransitionTime: metav1.Now(),
+		Reason:             util.NodeLabelIsRemoved,
+		Message:            util.NodeLabelingCompleted,
+	})
+	if !readyChanged && !nodeChanged {
+		return nil
+	}
+	return r.Status().Patch(ctx, slice, client.MergeFrom(baseSlice))
 }
 
 func (r *SliceReconciler) persistAirFormationAnnotations(ctx context.Context, slice *slicev1beta1.Slice) error {
@@ -564,19 +580,40 @@ func (r *SliceReconciler) persistAirFormationAnnotations(ctx context.Context, sl
 	return nil
 }
 
+// clearAirProvisionedAnnotations clears the provisioned-partition, last-operation and interconnect identity
+// annotations once the AcceleratorInterconnect is gone after an N->0 update. The identity (name + zone) is
+// stamped again from the new partitions before the next insert, so a reactivation (0->N) can use partitions
+// in another zone.
 func (r *SliceReconciler) clearAirProvisionedAnnotations(ctx context.Context, slice *slicev1beta1.Slice) error {
 	if slice.Annotations == nil {
 		return nil
 	}
-	_, hasProvisioned := slice.Annotations[util.SubsliceProvisionedPartitionAnnotation]
-	_, hasLastOp := slice.Annotations[util.SubsliceLastOpAnnotation]
-	if !hasProvisioned && !hasLastOp {
+	keys := []string{
+		util.SubsliceProvisionedPartitionAnnotation,
+		util.SubsliceLastOpAnnotation,
+		util.AIRInterconnectNameAnnotationKey,
+		util.AIRInterconnectZoneAnnotationKey,
+	}
+	found := false
+	for _, key := range keys {
+		if _, ok := slice.Annotations[key]; ok {
+			found = true
+		}
+	}
+	if !found {
 		return nil
 	}
 	patchBase := client.MergeFrom(slice.DeepCopy())
-	delete(slice.Annotations, util.SubsliceProvisionedPartitionAnnotation)
-	delete(slice.Annotations, util.SubsliceLastOpAnnotation)
+	for _, key := range keys {
+		delete(slice.Annotations, key)
+	}
 	return r.Client.Patch(ctx, slice, patchBase)
+}
+
+// airOwnedBySlice reports whether an AcceleratorInterconnect was created for this Slice: inserts record the
+// Slice UID in the interconnect description. The controller never deletes an interconnect it doesn't own.
+func airOwnedBySlice(air *previewcompute.AcceleratorInterconnect, slice *slicev1beta1.Slice) bool {
+	return air != nil && air.Description == string(slice.UID)
 }
 
 func (r *SliceReconciler) getEffectiveAirPartitions(slice *slicev1beta1.Slice) []string {
@@ -733,6 +770,11 @@ func (r *SliceReconciler) handleAirSliceDeletion(ctx context.Context, slice *sli
 	}
 	if air == nil {
 		log.Info("AcceleratorInterconnect not found in GCE (404), proceeding to delete.", "interconnect", interconnectName, "zone", zone)
+		return ctrl.Result{}, nil
+	}
+	if !airOwnedBySlice(air, slice) {
+		log.Info("WARNING: AcceleratorInterconnect named by the Slice is not owned by it; not deleting it, proceeding to delete the Slice",
+			"interconnect", interconnectName, "zone", zone, "owner", air.Description, "sliceUID", slice.UID)
 		return ctrl.Result{}, nil
 	}
 
