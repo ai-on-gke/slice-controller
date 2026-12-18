@@ -24,10 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"slice-controller/internal/action/kubehelper"
-	"slice-controller/internal/cache"
-	"slice-controller/internal/metrics"
-	"slice-controller/internal/util"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -35,10 +31,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"slice-controller/internal/action/kubehelper"
+	"slice-controller/internal/cache"
+	"slice-controller/internal/metrics"
+	"slice-controller/internal/util"
 
-	slicev1beta1 "slice-controller/api/v1beta1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	slicev1beta1 "slice-controller/api/v1beta1"
 )
 
 type GCEResourceType string
@@ -64,6 +64,11 @@ const (
 	// heartbeatInterval defines the interval at which health heartbeats are sent
 	heartbeatInterval = 1 * time.Minute
 
+	// airActivatingGracePeriod mirrors the sub-slice ACTIVATING guard: a heartbeat does not override an
+	// AIR slice that transitioned to ACTIVATING within this period, because the HealthCache entry may still
+	// hold a stale NotFound from a previous (failed) insert until the monitor polls the new interconnect.
+	airActivatingGracePeriod = 2 * time.Minute
+
 	// metricsReportInterval defines the interval at which slice and partition metrics are reported
 	metricsReportInterval = 15 * time.Second
 
@@ -74,6 +79,9 @@ const (
 type WorkItem struct {
 	ResourceType GCEResourceType
 	ResourceURL  string
+	// Heartbeat marks MMIG work items enqueued by the periodic heartbeat rather than by a
+	// HealthCache change notification.
+	Heartbeat bool
 }
 
 // Key returns a unique string key for deduplication in workqueue
@@ -210,7 +218,9 @@ func (r *HealthReconciler) Start(ctx context.Context) error {
 	return nil
 }
 
-// runHeartbeat periodically enqueues all MIGs to ensure all nodes' health status is up-to-date
+// runHeartbeat periodically enqueues all MIGs to ensure all nodes' health status is up-to-date,
+// and all MMIG/AIR health entries so AIR Slice CR conditions converge to the HealthCache state even
+// when no change notification was emitted (level-triggered, like sub-slice partition health).
 func (r *HealthReconciler) runHeartbeat(ctx context.Context) {
 	logger := log.FromContext(ctx).WithName("health-heartbeat")
 	ticker := time.NewTicker(heartbeatInterval)
@@ -224,8 +234,9 @@ func (r *HealthReconciler) runHeartbeat(ctx context.Context) {
 			logger.Info("Heartbeat loop stopping")
 			return
 		case <-ticker.C:
-			logger.V(1).Info("Heartbeat triggered: Enqueuing all MIGs")
+			logger.V(1).Info("Heartbeat triggered: Enqueuing all MIGs and MMIGs")
 			r.enqueueAllMIGs()
+			r.enqueueAllMMIGHeartbeats()
 		}
 	}
 }
@@ -237,6 +248,18 @@ func (r *HealthReconciler) enqueueAllMIGs() {
 		r.workqueue.Add(WorkItem{
 			ResourceType: MIG,
 			ResourceURL:  migURL,
+		})
+	}
+}
+
+// enqueueAllMMIGHeartbeats enqueues heartbeat work items for every MMIG health entry. Only AIR slices
+// are updated from heartbeat items (see shouldReconcileAirSliceOnHeartbeat).
+func (r *HealthReconciler) enqueueAllMMIGHeartbeats() {
+	for mmigURL := range r.healthCache.GetAllMMIGKeys() {
+		r.workqueue.Add(WorkItem{
+			ResourceType: MMIG,
+			ResourceURL:  mmigURL,
+			Heartbeat:    true,
 		})
 	}
 }
@@ -287,7 +310,7 @@ func (r *HealthReconciler) processWorkItem(ctx context.Context, workItem WorkIte
 	case MIG:
 		return r.reconcileMIG(ctx, workItem.ResourceURL)
 	case MMIG:
-		return r.reconcileMMIG(ctx, workItem.ResourceURL)
+		return r.reconcileMMIG(ctx, workItem.ResourceURL, workItem.Heartbeat)
 	default:
 		return NewTerminalError(fmt.Errorf("unknown resource type: %s", workItem.ResourceType))
 	}
@@ -380,6 +403,11 @@ func (r *HealthReconciler) updatePartitionSliceWithRetry(ctx context.Context, pa
 				return nil
 			}
 			return fmt.Errorf("failed to fetch Slice resource: %w", err)
+		}
+
+		if util.IsAIRBackend(slice) {
+			logger.V(1).Info("Skipping partition health status update for AIR-managed slice", "sliceName", slice.Name)
+			return nil
 		}
 
 		originalState := util.FindStateCondition(slice)
@@ -748,8 +776,9 @@ func (r *HealthReconciler) getPartitionStateLabel(topoLabel string) string {
 	return strings.Replace(res, "-slice-", "-partition-", 1)
 }
 
-// reconcileMMIG reconciles Slice CR condition for a single MMIG
-func (r *HealthReconciler) reconcileMMIG(ctx context.Context, mmigURL string) error {
+// reconcileMMIG reconciles Slice CR condition for a single MMIG.
+// heartbeat is true for work items enqueued by the periodic heartbeat.
+func (r *HealthReconciler) reconcileMMIG(ctx context.Context, mmigURL string, heartbeat bool) error {
 	logger := log.FromContext(ctx).WithName("reconcile-mmig").WithValues("mmigURL", mmigURL)
 
 	// Get latest health from cache
@@ -772,7 +801,7 @@ func (r *HealthReconciler) reconcileMMIG(ctx context.Context, mmigURL string) er
 	}
 
 	// Update Slice CR status with retries
-	if err := r.updateSliceWithRetry(ctx, sliceName, healthStatus); err != nil {
+	if err := r.updateSliceWithRetry(ctx, sliceName, healthStatus, heartbeat); err != nil {
 		return err
 	}
 
@@ -790,7 +819,8 @@ func (r *HealthReconciler) recordSliceFormLatency(ctx context.Context, slice *sl
 }
 
 // updateSliceWithRetry updates the Slice CR with retries.
-func (r *HealthReconciler) updateSliceWithRetry(ctx context.Context, sliceName string, currentHealthStatus cache.TimestampedHealth[cache.MMIGHealthStatus]) error {
+// For heartbeat work items, the Slice CR is only updated when shouldReconcileAirSliceOnHeartbeat allows it.
+func (r *HealthReconciler) updateSliceWithRetry(ctx context.Context, sliceName string, currentHealthStatus cache.TimestampedHealth[cache.MMIGHealthStatus], heartbeat bool) error {
 	logger := log.FromContext(ctx).WithValues("sliceName", sliceName)
 	var lastErr error
 	objectKey := client.ObjectKey{Name: sliceName}
@@ -813,9 +843,19 @@ func (r *HealthReconciler) updateSliceWithRetry(ctx context.Context, sliceName s
 			return fmt.Errorf("failed to fetch Slice resource during retry attempt: %w", err)
 		}
 
+		if heartbeat && !r.shouldReconcileAirSliceOnHeartbeat(slice, currentHealthStatus) {
+			return nil
+		}
+
 		if (currentHealthStatus.CurrentStatus == cache.MMIGHealthStatusActive ||
 			currentHealthStatus.CurrentStatus == cache.MMIGHealthStatusActiveDegraded) && !slice.ObjectMeta.DeletionTimestamp.IsZero() {
 			logger.V(4).Info("Skipping status update for deleting slice")
+			return nil
+		}
+		// The slice controller owns the condition of a deleting AIR slice (DEACTIVATING -> 404 -> finalizer
+		// removal); mapping the expected 404 to SliceCreationFailed/MMIGNotFound would only flash a bogus status.
+		if util.IsAIRBackend(slice) && !slice.ObjectMeta.DeletionTimestamp.IsZero() {
+			logger.V(4).Info("Skipping health status update for deleting AIR slice", "healthStatus", currentHealthStatus.CurrentStatus)
 			return nil
 		}
 
@@ -837,6 +877,24 @@ func (r *HealthReconciler) updateSliceWithRetry(ctx context.Context, sliceName s
 
 	logger.Error(lastErr, "Failed to update Slice CR", "attempt", maxRetries, "maxAttempts", maxRetries)
 	return lastErr
+}
+
+// shouldReconcileAirSliceOnHeartbeat reports whether a heartbeat work item should update the Slice CR.
+// Heartbeats only act on AIR slices that are still ACTIVATING while the HealthCache reports a different
+// state (e.g. NotFound after a retried insert failed without changing the cached status), and only after
+// airActivatingGracePeriod so a stale NotFound from a previous insert cannot override a fresh ACTIVATING.
+func (r *HealthReconciler) shouldReconcileAirSliceOnHeartbeat(slice *slicev1beta1.Slice, currentHealthStatus cache.TimestampedHealth[cache.MMIGHealthStatus]) bool {
+	if !util.IsAIRBackend(slice) || !slice.ObjectMeta.DeletionTimestamp.IsZero() {
+		return false
+	}
+	cond, found := util.FindSliceCondition(slice, slicev1beta1.SliceStateConditionType)
+	if !found || cond.Reason != string(util.AIRStateActivating) {
+		return false
+	}
+	if currentHealthStatus.CurrentStatus == cache.MMIGHealthStatusActivating {
+		return false
+	}
+	return time.Since(cond.LastTransitionTime.Time) >= airActivatingGracePeriod
 }
 
 // updateSliceCR updates the Slice CR with retries.
@@ -883,6 +941,38 @@ func (r *HealthReconciler) updateSliceCR(ctx context.Context, slice *slicev1beta
 		r.metricsExporter,
 	); err != nil {
 		return fmt.Errorf("failed to update SliceState condition: %w", err)
+	}
+
+	// As with legacy Sub-/Super-Slices, a FAILED AIR slice keeps its node labels (and NodeLabeled=True)
+	// until the Slice CR is deleted; the deletion path unlabels the nodes. Only an AcceleratorInterconnect
+	// that is being torn down (DEACTIVATING) has its node labels removed here.
+	if util.IsAIRBackend(slice) &&
+		currentHealthStatus.CurrentStatus == cache.MMIGHealthStatusDeactivating &&
+		len(slice.Spec.PartitionIds) > 0 && r.KubeClient != nil {
+		keysToUnlabel := util.NodeLabelKeys{
+			RegularLabels: []string{util.TopologyLabelKey, util.SliceLabelKey},
+		}
+		if r.enableLinkedRunner {
+			keysToUnlabel.LinkedRunnerLabels = []string{fmt.Sprintf("%s-%s", util.SliceLabelKey, slice.Name)}
+		}
+		for _, partID := range slice.Spec.PartitionIds {
+			if err := r.KubeClient.UnlabelNodeGroup(ctx, keysToUnlabel, partID); err != nil {
+				log.FromContext(ctx).Error(err, "Failed to unlabel nodes on AIR deactivation", "slice", slice.Name, "partitionID", partID)
+				return err
+			}
+		}
+		if _, err := util.PatchSliceCondition(
+			ctx,
+			r.client,
+			slice,
+			util.NodeLabeled,
+			metav1.ConditionFalse,
+			util.NodeLabelIsRemoved,
+			util.NodeLabelingCompleted,
+			r.metricsExporter,
+		); err != nil {
+			return fmt.Errorf("failed to update NodeLabeled condition on AIR deactivation: %w", err)
+		}
 	}
 
 	r.recordSliceFormationLatencyIfNeeded(ctx, slice, originalState, reason)

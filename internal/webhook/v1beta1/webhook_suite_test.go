@@ -109,7 +109,7 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	err = SetupSliceWebhookWithManager(mgr, true, true)
+	err = SetupSliceWebhookWithManager(mgr, true, true, "system:slice-controller")
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:webhook

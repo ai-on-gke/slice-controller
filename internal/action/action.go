@@ -37,6 +37,20 @@ func NewUnlabelNodesAction(client kubehelper.Client, labelKeys util.NodeLabelKey
 	}
 }
 
+// NewUnlabelNodesWithPartitionsAction creates an action to unlabel nodes for explicit partition IDs.
+func NewUnlabelNodesWithPartitionsAction(client kubehelper.Client, labelKeys util.NodeLabelKeys, enableHighConcurrency bool, partitionIDs []string) util.Action {
+	return &StepActions{
+		steps: []util.Step{
+			&kubehelper.UnlabelNodeGroupStep{
+				Client:                client,
+				LabelKeys:             labelKeys,
+				EnableHighConcurrency: enableHighConcurrency,
+				PartitionIDs:          partitionIDs,
+			},
+		},
+	}
+}
+
 // NewLabelNodesAction creates an action to label nodes.
 func NewLabelNodesAction(client kubehelper.Client, labels util.NodeLabels, enableHighConcurrency bool) util.Action {
 	return &StepActions{

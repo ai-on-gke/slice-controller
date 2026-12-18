@@ -187,7 +187,7 @@ func TestNodeAndMIGOperations(t *testing.T) {
 	pids := map[string][]string{"topo-a": {"p1"}}
 
 	// Test Add Node (should create MIG)
-	err := cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "test-nodepool", pids, false, "v4")
+	err := cache.UpdateNodeInfo("mig-a", "node-1", "resv-proj", "resv-1", "resv-block-1", "resv-subblock-1", "block-1", "test-nodepool", pids, false, "v4")
 	require.NoError(t, err)
 
 	// Test Get Node
@@ -195,6 +195,10 @@ func TestNodeAndMIGOperations(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "node-1", node.Name)
 	assert.Equal(t, "mig-a", node.MIGName)
+	assert.Equal(t, "resv-proj", node.ReservationProject)
+	assert.Equal(t, "resv-1", node.ReservationName)
+	assert.Equal(t, "resv-block-1", node.ReservationBlock)
+	assert.Equal(t, "resv-subblock-1", node.ReservationSubblock)
 	assert.Equal(t, pids, node.TopologyPartitionIds)
 
 	// Test Get MIG
@@ -203,6 +207,10 @@ func TestNodeAndMIGOperations(t *testing.T) {
 	assert.Equal(t, "mig-a", mig.Name)
 	require.Contains(t, mig.Nodes, "node-1")
 	assert.Equal(t, "node-1", mig.Nodes["node-1"].Name)
+	assert.Equal(t, "resv-proj", mig.Nodes["node-1"].ReservationProject)
+	assert.Equal(t, "resv-1", mig.Nodes["node-1"].ReservationName)
+	assert.Equal(t, "resv-block-1", mig.Nodes["node-1"].ReservationBlock)
+	assert.Equal(t, "resv-subblock-1", mig.Nodes["node-1"].ReservationSubblock)
 
 	// Test Get All Migs
 	migNames := cache.GetAllMIGNames()
@@ -251,8 +259,8 @@ func TestIndexCleanupWithSharedPartitions(t *testing.T) {
 	pids2 := map[string][]string{"topo-c": {"p3"}, "topo-b": {"p-shared"}}
 
 	// Add two nodes to the same MIG sharing a partition
-	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "nodepool", pids1, false, "v4"))
-	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "resv-", "block-2", "nodepool", pids2, false, "v4"))
+	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "", "resv-1", "", "", "block-1", "nodepool", pids1, false, "v4"))
+	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "", "resv-", "", "", "block-2", "nodepool", pids2, false, "v4"))
 
 	// Check indexes
 	_, ok := cache.GetMIGByPartitionID("p1")
@@ -291,8 +299,8 @@ func TestUpdateNodeInfoLogic(t *testing.T) {
 		pidsOld := map[string][]string{"topo-a": {"p-old"}, "topo-b": {"p-shared"}}
 		pidsNew := map[string][]string{"topo-c": {"p-new"}, "topo-b": {"p-shared"}}
 
-		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "test-nodepool", pidsOld, false, "v4"))
-		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-shared", "resv-1", "block-1", "test-nodepool", map[string][]string{"s": {"p-old"}}, false, "v4")) // Keep p-old alive
+		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "", "resv-1", "", "", "block-1", "test-nodepool", pidsOld, false, "v4"))
+		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-shared", "", "resv-1", "", "", "block-1", "test-nodepool", map[string][]string{"s": {"p-old"}}, false, "v4")) // Keep p-old alive
 
 		// Check pre-update state
 		_, ok := cache.GetMIGByPartitionID("p-old")
@@ -303,7 +311,7 @@ func TestUpdateNodeInfoLogic(t *testing.T) {
 		assert.False(t, ok)
 
 		// Perform the update
-		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "test-nodepool", pidsNew, false, "v4"))
+		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "", "resv-1", "", "", "block-1", "test-nodepool", pidsNew, false, "v4"))
 
 		// Check post-update state
 		node, ok := cache.GetNodeInfo("node-1")
@@ -324,11 +332,11 @@ func TestUpdateNodeInfoLogic(t *testing.T) {
 		pids1 := map[string][]string{"topo-a": {"p1"}}
 		pids2 := map[string][]string{"topo-b": {"p2"}}
 
-		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "test-nodepool", pids1, false, "v4"))
-		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "resv-1", "block-1", "test-nodepool", pids1, false, "v4")) // Share p1
+		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "", "resv-1", "", "", "block-1", "test-nodepool", pids1, false, "v4"))
+		require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "", "resv-1", "", "", "block-1", "test-nodepool", pids1, false, "v4")) // Share p1
 
 		// Move node-1 to mig-b
-		require.NoError(t, cache.UpdateNodeInfo("mig-b", "node-1", "resv-1", "block-2", "test-nodepool", pids2, false, "v4"))
+		require.NoError(t, cache.UpdateNodeInfo("mig-b", "node-1", "", "resv-1", "", "", "block-2", "test-nodepool", pids2, false, "v4"))
 		// Check mig-a
 		migA, ok := cache.GetMIG("mig-a")
 		require.True(t, ok)
@@ -363,8 +371,8 @@ func TestDeleteNodeAndCleanUpMIG(t *testing.T) {
 	pids1 := map[string][]string{"topo-a": {"p1"}}
 	pids2 := map[string][]string{"topo-b": {"p2"}}
 
-	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "resv-1", "block-1", "test-nodepool", pids1, false, "v4"))
-	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "resv-1", "block-1", "test-nodepool", pids2, false, "v4"))
+	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-1", "", "resv-1", "", "", "block-1", "test-nodepool", pids1, false, "v4"))
+	require.NoError(t, cache.UpdateNodeInfo("mig-a", "node-2", "", "resv-1", "", "", "block-1", "test-nodepool", pids2, false, "v4"))
 
 	// Delete node-1, MIG should remain
 	cleaned, err := cache.DeleteNodeAndCleanUpMIG("node-1")
@@ -396,7 +404,7 @@ func TestConcurrencyRaces(t *testing.T) {
 
 	// Pre-populate with some slices and MIGs
 	require.NoError(t, cache.AddSlice("slice-1", []string{"s1"}, "4x4x4"))
-	require.NoError(t, cache.UpdateNodeInfo("mig-1", "node-1", "resv-1", "block-1", "nodepool", map[string][]string{"t": {"p1"}}, false, "v4"))
+	require.NoError(t, cache.UpdateNodeInfo("mig-1", "node-1", "", "resv-1", "", "", "block-1", "nodepool", map[string][]string{"t": {"p1"}}, false, "v4"))
 
 	// This test hammers the cache with concurrent reads and writes
 	// to both the slice map and the mig/node maps.
@@ -430,7 +438,7 @@ func TestConcurrencyRaces(t *testing.T) {
 					case 4:
 						// Write Node
 						pids := map[string][]string{"t": {fmt.Sprintf("p-%d-%d", id, j)}}
-						_ = cache.UpdateNodeInfo(fmt.Sprintf("m-%d", id), fmt.Sprintf("n-%d-%d", id, j), "resv-1", "block-1", "test-nodepool", pids, false, "v4")
+						_ = cache.UpdateNodeInfo(fmt.Sprintf("m-%d", id), fmt.Sprintf("n-%d-%d", id, j), "", "resv-1", "", "", "block-1", "test-nodepool", pids, false, "v4")
 					case 5:
 						// Read Node
 						_, _ = cache.GetNodeInfo("node-1")

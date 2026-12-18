@@ -197,17 +197,17 @@ func (mr *MockNodeInformerRelationalCacheInterfaceMockRecorder) DeleteNodeAndCle
 }
 
 // UpdateNodeInfo mocks base method.
-func (m *MockNodeInformerRelationalCacheInterface) UpdateNodeInfo(migURL, nodeName, reservationName, reservationBlockID, nodePoolName string, partitions map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error {
+func (m *MockNodeInformerRelationalCacheInterface) UpdateNodeInfo(migURL, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName string, partitions map[string][]string, isLinkedRunnerControlNode bool, acceleratorType string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateNodeInfo", migURL, nodeName, reservationName, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType)
+	ret := m.ctrl.Call(m, "UpdateNodeInfo", migURL, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpdateNodeInfo indicates an expected call of UpdateNodeInfo.
-func (mr *MockNodeInformerRelationalCacheInterfaceMockRecorder) UpdateNodeInfo(migURL, nodeName, reservationName, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType any) *gomock.Call {
+func (mr *MockNodeInformerRelationalCacheInterfaceMockRecorder) UpdateNodeInfo(migURL, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNodeInfo", reflect.TypeOf((*MockNodeInformerRelationalCacheInterface)(nil).UpdateNodeInfo), migURL, nodeName, reservationName, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNodeInfo", reflect.TypeOf((*MockNodeInformerRelationalCacheInterface)(nil).UpdateNodeInfo), migURL, nodeName, reservationProject, reservationName, reservationBlock, reservationSubblock, reservationBlockID, nodePoolName, partitions, isLinkedRunnerControlNode, acceleratorType)
 }
 
 // MockMonitorRelationalCacheInterface is a mock of MonitorRelationalCacheInterface interface.
@@ -608,6 +608,20 @@ func NewMockReconcilerHealthCacheInterface(ctrl *gomock.Controller) *MockReconci
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockReconcilerHealthCacheInterface) EXPECT() *MockReconcilerHealthCacheInterfaceMockRecorder {
 	return m.recorder
+}
+
+// GetAllMMIGKeys mocks base method.
+func (m *MockReconcilerHealthCacheInterface) GetAllMMIGKeys() map[string]struct{} {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAllMMIGKeys")
+	ret0, _ := ret[0].(map[string]struct{})
+	return ret0
+}
+
+// GetAllMMIGKeys indicates an expected call of GetAllMMIGKeys.
+func (mr *MockReconcilerHealthCacheInterfaceMockRecorder) GetAllMMIGKeys() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllMMIGKeys", reflect.TypeOf((*MockReconcilerHealthCacheInterface)(nil).GetAllMMIGKeys))
 }
 
 // GetMIGHealth mocks base method.

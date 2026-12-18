@@ -24,16 +24,17 @@ import (
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	slicev1beta1 "slice-controller/api/v1beta1"
 	internalcache "slice-controller/internal/cache"
 	internalmetrics "slice-controller/internal/metrics"
 	"slice-controller/internal/mocks"
 	"slice-controller/internal/util"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/util/workqueue"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -523,7 +524,7 @@ func TestReconcileMMIG(t *testing.T) {
 			return nil
 		}
 
-		err := r.reconcileMMIG(ctx, mmigURL)
+		err := r.reconcileMMIG(ctx, mmigURL, false)
 
 		require.NoError(t, err)
 		assert.Equal(t, 2, getCalls, "client.Get should be called twice")
@@ -550,7 +551,7 @@ func TestReconcileMMIG(t *testing.T) {
 			return conflictErr
 		}
 
-		err := r.reconcileMMIG(ctx, mmigURL)
+		err := r.reconcileMMIG(ctx, mmigURL, false)
 
 		require.Error(t, err)
 		assert.True(t, apierrors.IsConflict(err))
@@ -571,7 +572,7 @@ func TestReconcileMMIG(t *testing.T) {
 			return notFoundErr
 		}
 
-		err := r.reconcileMMIG(ctx, mmigURL)
+		err := r.reconcileMMIG(ctx, mmigURL, false)
 
 		require.Error(t, err)
 		assert.True(t, IsTerminal(err))
@@ -596,7 +597,7 @@ func TestReconcileMMIG(t *testing.T) {
 			return nil
 		}
 
-		err := r.reconcileMMIG(ctx, mmigURL)
+		err := r.reconcileMMIG(ctx, mmigURL, false)
 		require.NoError(t, err)
 	})
 }
@@ -1011,4 +1012,343 @@ func TestUpdatePartitionSliceWithRetry_Guard(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, patchCalled, "Expected status Patch to be called")
 	})
+
+	t.Run("should skip partition health status update for AIR-managed slice", func(t *testing.T) {
+		t.Parallel()
+		r, m := newTestReconciler(t)
+
+		m.relationalCache.EXPECT().GetSliceNameByPartitionID(partitionID).Return(sliceName, true)
+
+		slice := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        sliceName,
+				Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+			},
+			Status: slicev1beta1.SliceStatus{
+				Conditions: []metav1.Condition{
+					{
+						Type:   slicev1beta1.SliceStateConditionType,
+						Status: metav1.ConditionUnknown,
+						Reason: string(util.MMIGHealthStatusActivating),
+					},
+				},
+			},
+		}
+
+		m.client.GetFunc = func(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			assert.Equal(t, sliceName, key.Name)
+			slice.DeepCopyInto(obj.(*slicev1beta1.Slice))
+			return nil
+		}
+
+		m.statusWriter.PatchFunc = func(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+			t.Fatalf("Status Patch should not be called for AIR-managed slice")
+			return nil
+		}
+
+		partitionInfo := internalcache.AcceleratorTopologyInfo{
+			AcceleratorTopologyState: internalcache.MIGPartitionStateInactive,
+		}
+
+		err := r.updatePartitionSliceWithRetry(ctx, partitionID, partitionInfo)
+		require.NoError(t, err)
+	})
+}
+
+func TestReconcileMMIG_AIRDeactivatingUnlabelsNodes(t *testing.T) {
+	t.Parallel()
+	const sliceName = "air-slice"
+	mmigURL := fmt.Sprintf("projects/p/regions/r/multiMigs/%s", sliceName)
+
+	for _, status := range []internalcache.MMIGHealthStatus{
+		internalcache.MMIGHealthStatusDeactivating,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			r, m := newTestReconciler(t)
+			r.enableLinkedRunner = true
+
+			health := internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]{
+				CurrentStatus: status,
+				ErrorMessage:  "interconnect hardware fault",
+			}
+			sliceInfo := internalcache.SliceInfo{Name: sliceName, Topology: "2x2x2"}
+
+			m.healthCache.EXPECT().GetMMIGHealth(mmigURL).Return(health, true)
+			m.relationalCache.EXPECT().GetSliceInfo(sliceName).Return(sliceInfo, true)
+
+			airSlice := &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        sliceName,
+					Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+				},
+				Spec: slicev1beta1.SliceSpec{
+					Topology:     "2x2x2",
+					PartitionIds: []string{"part-a", "part-b"},
+				},
+			}
+
+			m.client.GetFunc = func(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+				airSlice.DeepCopyInto(obj.(*slicev1beta1.Slice))
+				return nil
+			}
+
+			expectedKeys := util.NodeLabelKeys{
+				RegularLabels:      []string{util.TopologyLabelKey, util.SliceLabelKey},
+				LinkedRunnerLabels: []string{fmt.Sprintf("%s-%s", util.SliceLabelKey, sliceName)},
+			}
+			m.kubeHelper.EXPECT().UnlabelNodeGroup(gomock.Any(), expectedKeys, "part-a").Return(nil)
+			m.kubeHelper.EXPECT().UnlabelNodeGroup(gomock.Any(), expectedKeys, "part-b").Return(nil)
+
+			var statusPatches []*slicev1beta1.Slice
+			m.statusWriter.PatchFunc = func(_ context.Context, obj client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+				statusPatches = append(statusPatches, obj.(*slicev1beta1.Slice).DeepCopy())
+				return nil
+			}
+
+			err := r.reconcileMMIG(ctx, mmigURL, false)
+			require.NoError(t, err)
+			require.Len(t, statusPatches, 2, "Expected SliceState and NodeLabeled status patches")
+
+			lastSlice := statusPatches[len(statusPatches)-1]
+			var foundNodeUnlabeled bool
+			for _, cond := range lastSlice.Status.Conditions {
+				if cond.Type == util.NodeLabeled {
+					foundNodeUnlabeled = true
+					assert.Equal(t, metav1.ConditionFalse, cond.Status)
+					assert.Equal(t, util.NodeLabelIsRemoved, cond.Reason)
+				}
+			}
+			assert.True(t, foundNodeUnlabeled, "Expected NodeLabeled condition to be set to False")
+		})
+	}
+}
+
+func TestReconcileMMIG_AIRHeartbeat(t *testing.T) {
+	t.Parallel()
+	const sliceName = "air-heartbeat-slice"
+	mmigURL := fmt.Sprintf("projects/p/regions/r/multiMigs/%s", sliceName)
+	notFound := internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]{
+		CurrentStatus: internalcache.MMIGHealthStatusNotFound,
+		ErrorMessage:  "mmig notFound",
+	}
+
+	newSlice := func(backend, reason string, transitionedAgo time.Duration) *slicev1beta1.Slice {
+		s := &slicev1beta1.Slice{
+			ObjectMeta: metav1.ObjectMeta{Name: sliceName},
+			Spec: slicev1beta1.SliceSpec{
+				Topology:     "4x4x4",
+				PartitionIds: []string{"part-a"},
+			},
+			Status: slicev1beta1.SliceStatus{
+				Conditions: []metav1.Condition{{
+					Type:               slicev1beta1.SliceStateConditionType,
+					Status:             metav1.ConditionUnknown,
+					Reason:             reason,
+					Message:            util.SliceFormationInProgress,
+					LastTransitionTime: metav1.NewTime(time.Now().Add(-transitionedAgo)),
+				}},
+			},
+		}
+		if backend != "" {
+			s.Annotations = map[string]string{util.ProvisioningBackendAnnotationKey: backend}
+		}
+		return s
+	}
+
+	testCases := []struct {
+		name        string
+		slice       *slicev1beta1.Slice
+		health      internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]
+		heartbeat   bool
+		expectPatch bool
+	}{
+		{
+			name:        "heartbeat fails AIR slice stuck ACTIVATING past grace period while interconnect is NotFound",
+			slice:       newSlice(util.ProvisioningBackendAIR, string(util.MMIGHealthStatusActivating), airActivatingGracePeriod+time.Minute),
+			health:      notFound,
+			heartbeat:   true,
+			expectPatch: true,
+		},
+		{
+			name:        "heartbeat skips AIR slice that recently transitioned to ACTIVATING (stale NotFound)",
+			slice:       newSlice(util.ProvisioningBackendAIR, string(util.MMIGHealthStatusActivating), 30*time.Second),
+			health:      notFound,
+			heartbeat:   true,
+			expectPatch: false,
+		},
+		{
+			name:  "heartbeat skips AIR slice when HealthCache also reports ACTIVATING",
+			slice: newSlice(util.ProvisioningBackendAIR, string(util.MMIGHealthStatusActivating), airActivatingGracePeriod+time.Minute),
+			health: internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]{
+				CurrentStatus: internalcache.MMIGHealthStatusActivating,
+			},
+			heartbeat:   true,
+			expectPatch: false,
+		},
+		{
+			name:        "heartbeat skips AIR slice that is not ACTIVATING",
+			slice:       newSlice(util.ProvisioningBackendAIR, util.SliceCreationFailed, airActivatingGracePeriod+time.Minute),
+			health:      notFound,
+			heartbeat:   true,
+			expectPatch: false,
+		},
+		{
+			name:        "heartbeat skips non-AIR (legacy MMIG) slice",
+			slice:       newSlice("", string(util.MMIGHealthStatusActivating), airActivatingGracePeriod+time.Minute),
+			health:      notFound,
+			heartbeat:   true,
+			expectPatch: false,
+		},
+		{
+			name:        "change notification still updates a recently ACTIVATING AIR slice",
+			slice:       newSlice(util.ProvisioningBackendAIR, string(util.MMIGHealthStatusActivating), 30*time.Second),
+			health:      notFound,
+			heartbeat:   false,
+			expectPatch: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			r, m := newTestReconciler(t)
+
+			m.healthCache.EXPECT().GetMMIGHealth(mmigURL).Return(tc.health, true)
+			m.relationalCache.EXPECT().GetSliceInfo(sliceName).Return(internalcache.SliceInfo{Name: sliceName, Topology: "4x4x4"}, true)
+			m.client.GetFunc = func(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+				tc.slice.DeepCopyInto(obj.(*slicev1beta1.Slice))
+				return nil
+			}
+
+			var statusPatches []*slicev1beta1.Slice
+			m.statusWriter.PatchFunc = func(_ context.Context, obj client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+				statusPatches = append(statusPatches, obj.(*slicev1beta1.Slice).DeepCopy())
+				return nil
+			}
+
+			err := r.reconcileMMIG(ctx, mmigURL, tc.heartbeat)
+			require.NoError(t, err)
+
+			if !tc.expectPatch {
+				assert.Empty(t, statusPatches)
+				return
+			}
+			require.NotEmpty(t, statusPatches)
+			cond := meta.FindStatusCondition(statusPatches[0].Status.Conditions, slicev1beta1.SliceStateConditionType)
+			require.NotNil(t, cond)
+			assert.Equal(t, metav1.ConditionFalse, cond.Status)
+			assert.Equal(t, util.SliceCreationFailed, cond.Reason)
+			assert.Equal(t, util.MMIGNotFound, cond.Message)
+		})
+	}
+}
+
+func TestEnqueueAllMMIGHeartbeats(t *testing.T) {
+	t.Parallel()
+	r, m := newTestReconciler(t)
+	m.healthCache.EXPECT().GetAllMMIGKeys().Return(map[string]struct{}{
+		"projects/p/regions/r/multiMigs/a": {},
+		"projects/p/regions/r/multiMigs/b": {},
+	})
+
+	r.enqueueAllMMIGHeartbeats()
+
+	require.Equal(t, 2, r.workqueue.Len())
+	for i := 0; i < 2; i++ {
+		item, _ := r.workqueue.Get()
+		assert.Equal(t, MMIG, item.ResourceType)
+		assert.True(t, item.Heartbeat)
+		r.workqueue.Done(item)
+	}
+}
+
+func TestReconcileMMIG_SkipsDeletingAIRSlice(t *testing.T) {
+	t.Parallel()
+	const sliceName = "air-deleting-slice"
+	mmigURL := fmt.Sprintf("projects/p/regions/r/multiMigs/%s", sliceName)
+	deletionTime := metav1.Now()
+
+	for _, status := range []internalcache.MMIGHealthStatus{
+		internalcache.MMIGHealthStatusNotFound,
+		internalcache.MMIGHealthStatusDeactivating,
+		internalcache.MMIGHealthStatusFailed,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			r, m := newTestReconciler(t)
+			slice := &slicev1beta1.Slice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:              sliceName,
+					DeletionTimestamp: &deletionTime,
+					Finalizers:        []string{"slice.accelerator.gke.io/finalizer"},
+					Annotations:       map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+				},
+				Spec: slicev1beta1.SliceSpec{Topology: "2x2x2", PartitionIds: []string{"part-a"}},
+				Status: slicev1beta1.SliceStatus{Conditions: []metav1.Condition{{
+					Type:   slicev1beta1.SliceStateConditionType,
+					Status: metav1.ConditionFalse,
+					Reason: string(util.MMIGHealthStatusDeactivating),
+				}}},
+			}
+			m.healthCache.EXPECT().GetMMIGHealth(mmigURL).Return(
+				internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]{CurrentStatus: status}, true)
+			m.relationalCache.EXPECT().GetSliceInfo(sliceName).Return(internalcache.SliceInfo{Name: sliceName, Topology: "2x2x2"}, true)
+			m.client.GetFunc = func(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+				slice.DeepCopyInto(obj.(*slicev1beta1.Slice))
+				return nil
+			}
+			patched := false
+			m.statusWriter.PatchFunc = func(_ context.Context, _ client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+				patched = true
+				return nil
+			}
+
+			require.NoError(t, r.reconcileMMIG(ctx, mmigURL, false))
+			assert.False(t, patched, "deleting AIR slice condition must be left to the slice controller")
+		})
+	}
+}
+
+func TestReconcileMMIG_AIRFailedKeepsNodeLabels(t *testing.T) {
+	t.Parallel()
+	const sliceName = "air-failed-slice"
+	mmigURL := fmt.Sprintf("projects/p/regions/r/multiMigs/%s", sliceName)
+	ctx := context.Background()
+	r, m := newTestReconciler(t)
+
+	m.healthCache.EXPECT().GetMMIGHealth(mmigURL).Return(internalcache.TimestampedHealth[internalcache.MMIGHealthStatus]{
+		CurrentStatus: internalcache.MMIGHealthStatusFailed,
+		ErrorMessage:  "interconnect hardware fault",
+	}, true)
+	m.relationalCache.EXPECT().GetSliceInfo(sliceName).Return(internalcache.SliceInfo{Name: sliceName, Topology: "2x2x2"}, true)
+	airSlice := &slicev1beta1.Slice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        sliceName,
+			Annotations: map[string]string{util.ProvisioningBackendAnnotationKey: util.ProvisioningBackendAIR},
+		},
+		Spec: slicev1beta1.SliceSpec{Topology: "2x2x2", PartitionIds: []string{"part-a"}},
+	}
+	m.client.GetFunc = func(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+		airSlice.DeepCopyInto(obj.(*slicev1beta1.Slice))
+		return nil
+	}
+	// Like legacy slices, a FAILED AIR slice keeps its node labels until the Slice CR is deleted.
+	m.kubeHelper.EXPECT().UnlabelNodeGroup(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+	var statusPatches []*slicev1beta1.Slice
+	m.statusWriter.PatchFunc = func(_ context.Context, obj client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+		statusPatches = append(statusPatches, obj.(*slicev1beta1.Slice).DeepCopy())
+		return nil
+	}
+
+	require.NoError(t, r.reconcileMMIG(ctx, mmigURL, false))
+	require.Len(t, statusPatches, 1, "Expected only the SliceState status patch")
+	cond := meta.FindStatusCondition(statusPatches[0].Status.Conditions, slicev1beta1.SliceStateConditionType)
+	require.NotNil(t, cond)
+	assert.Equal(t, string(internalcache.MMIGHealthStatusFailed), cond.Reason)
+	assert.Equal(t, "interconnect hardware fault", cond.Message)
+	assert.Nil(t, meta.FindStatusCondition(statusPatches[0].Status.Conditions, util.NodeLabeled))
 }

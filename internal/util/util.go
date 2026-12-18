@@ -21,12 +21,12 @@ import (
 	"strings"
 	"time"
 
-	slicev1beta1 "slice-controller/api/v1beta1"
-	"slice-controller/internal/metrics"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	slicev1beta1 "slice-controller/api/v1beta1"
+	"slice-controller/internal/metrics"
 )
 
 const (
@@ -37,6 +37,15 @@ const (
 	ReservationBlockIDLabel                    = "cloud.google.com/gce-topology-block"
 	RetryAttemptAnnotationKey                  = "accelerator.gke.io/retry-attempt"
 	LastReadyConditionTransitionTimeAnnotation = "accelerator.gke.io/LastReadyConditionTransitionTime"
+
+	ProvisioningBackendAnnotationKey = "accelerator.gke.io/provisioning-backend"
+	// ProvisioningBackendDS marks Dynamic Slicing slices, managed via Multi-MIGs.
+	ProvisioningBackendDS = "dynamic-slicing"
+	// ProvisioningBackendAIR marks GCE AcceleratorInterconnect Resource (AIR) slices.
+	ProvisioningBackendAIR = "accelerator-interconnect-resource"
+
+	AIRInterconnectNameAnnotationKey = "accelerator.gke.io/interconnect-name"
+	AIRInterconnectZoneAnnotationKey = "accelerator.gke.io/interconnect-zone"
 
 	SubsliceLastOpAnnotation               = "accelerator.gke.io/last-operation-id"
 	SubsliceProvisionedPartitionAnnotation = "accelerator.gke.io/provisioned-partition"
@@ -395,4 +404,38 @@ func IncrementRetryAttempt(slice *slicev1beta1.Slice) {
 		slice.Annotations = make(map[string]string)
 	}
 	slice.Annotations[RetryAttemptAnnotationKey] = strconv.Itoa(attempt)
+}
+
+// IsAIRBackend checks if a Slice is configured to use the GCE AcceleratorInterconnect (AIR) backend.
+func IsAIRBackend(slice *slicev1beta1.Slice) bool {
+	if slice == nil || slice.Annotations == nil {
+		return false
+	}
+	return slice.Annotations[ProvisioningBackendAnnotationKey] == ProvisioningBackendAIR
+}
+
+// HasAIRInterconnectAnnotations reports whether either AIR interconnect identity annotation is set.
+func HasAIRInterconnectAnnotations(slice *slicev1beta1.Slice) bool {
+	if slice == nil || slice.Annotations == nil {
+		return false
+	}
+	return slice.Annotations[AIRInterconnectNameAnnotationKey] != "" ||
+		slice.Annotations[AIRInterconnectZoneAnnotationKey] != ""
+}
+
+// GetAIRInterconnectIdentity returns the stamped interconnect name and GCE zone annotations
+// from an AIR-managed Slice. Returns an error if either annotation is missing.
+func GetAIRInterconnectIdentity(slice *slicev1beta1.Slice) (string, string, error) {
+	if slice == nil || slice.Annotations == nil {
+		return "", "", fmt.Errorf("missing %s and %s annotations on AIR slice", AIRInterconnectNameAnnotationKey, AIRInterconnectZoneAnnotationKey)
+	}
+	name := slice.Annotations[AIRInterconnectNameAnnotationKey]
+	zone := slice.Annotations[AIRInterconnectZoneAnnotationKey]
+	if name == "" {
+		return "", "", fmt.Errorf("missing %s annotation on AIR slice %s", AIRInterconnectNameAnnotationKey, slice.Name)
+	}
+	if zone == "" {
+		return "", "", fmt.Errorf("missing %s annotation on AIR slice %s", AIRInterconnectZoneAnnotationKey, slice.Name)
+	}
+	return name, zone, nil
 }

@@ -32,7 +32,7 @@ CONTAINER_TOOL ?= docker
 # Setting SHELL to bash allows bash commands to be executed by recipes.
 # Options are set to exit when a recipe line exits non-zero or a piped command fails.
 SHELL = /usr/bin/env bash -o pipefail
-export GOTOOLCHAIN=go1.25.11
+export GOTOOLCHAIN := go$(shell awk '/^go /{v=$$2; n=split(v,p,"."); print (n<3 ? v ".0" : v)}' go.mod)
 .SHELLFLAGS = -ec
 
 .PHONY: all
@@ -237,7 +237,6 @@ ENVTEST_VERSION ?= $(shell go list -m -f "{{ .Version }}" sigs.k8s.io/controller
 #ENVTEST_K8S_VERSION is the version of Kubernetes to use for setting up ENVTEST binaries (i.e. 1.31)
 ENVTEST_K8S_VERSION ?= $(shell go list -m -f "{{ .Version }}" k8s.io/api | awk -F'[v.]' '{printf "1.%d", $$3}')
 GOLANGCI_LINT_VERSION ?= v1.64.8
-GOTOOLCHAIN ?= go1.25.7
 MOCKGEN_VERSION ?= v1.6.0
 ADDLICENSE_VERSION ?= v1.1.1
 

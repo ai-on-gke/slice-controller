@@ -243,7 +243,7 @@ func TestNodeInformer_Handlers(t *testing.T) {
 		node := makeValidNode("node-1")
 
 		// Gomock expectation
-		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "test-reservation", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
+		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "", "test-reservation", "", "", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
 
 		handlers.AddFunc(node)
 
@@ -252,6 +252,81 @@ func TestNodeInformer_Handlers(t *testing.T) {
 		expectedHash, err := ni.computeNodeHash(node)
 		assert.NoError(t, err)
 		assert.Equal(t, expectedHash, hash)
+	})
+
+	t.Run("Add and Update: Extracts Reservation Subblock Labels", func(t *testing.T) {
+		f := setupTest(t)
+		defer f.ctrl.Finish()
+		ni, handlers := getInformer(t, f)
+		node := makeValidNode("node-air")
+		node.Labels[ReservationProjectLabel] = "test-reservation-project"
+		node.Labels[ReservationNameLabel] = "air-test"
+		node.Labels[ReservationBlocksLabel] = "air-test-block-0001"
+		node.Labels[ReservationSubblocksLabel] = "air-test-block-0001-subblock-0001"
+
+		f.mockRC.EXPECT().UpdateNodeInfo(
+			"mig-url-123",
+			"node-air",
+			"test-reservation-project",
+			"air-test",
+			"air-test-block-0001",
+			"air-test-block-0001-subblock-0001",
+			"test-block",
+			gomock.Any(),
+			gomock.Any(),
+			false,
+			gomock.Any(),
+		).Return(nil)
+
+		handlers.AddFunc(node)
+
+		hash, exists := ni.processedNodes.Load("node-air")
+		assert.True(t, exists)
+		expectedHash, err := ni.computeNodeHash(node)
+		assert.NoError(t, err)
+		assert.Equal(t, expectedHash, hash)
+	})
+
+	t.Run("Update: node-annotator reservation block labels are preferred and change the node hash", func(t *testing.T) {
+		f := setupTest(t)
+		defer f.ctrl.Finish()
+		ni, handlers := getInformer(t, f)
+		// The reservation affinity only names the reservation; node-annotator adds the consumed block and
+		// sub-block labels after the node registers.
+		oldNode := makeValidNode("node-air")
+		oldNode.Labels[ReservationNameLabel] = "air-test"
+		newNode := oldNode.DeepCopy()
+		newNode.Labels[ReservationBlockNameLabel] = "air-test-block-0001"
+		newNode.Labels[ReservationSubblockNameLabel] = "air-test-block-0001-subblock-0002"
+		// Stale affinity labels lose to the labels describing the consumed capacity.
+		newNode.Labels[ReservationBlocksLabel] = "air-test-block-0009"
+		newNode.Labels[ReservationSubblocksLabel] = "air-test-block-0009-subblock-0009"
+
+		oldHash, err := ni.computeNodeHash(oldNode)
+		assert.NoError(t, err)
+		newHash, err := ni.computeNodeHash(newNode)
+		assert.NoError(t, err)
+		assert.NotEqual(t, oldHash, newHash)
+		ni.processedNodes.Store("node-air", oldHash)
+
+		f.mockRC.EXPECT().UpdateNodeInfo(
+			"mig-url-123",
+			"node-air",
+			"",
+			"air-test",
+			"air-test-block-0001",
+			"air-test-block-0001-subblock-0002",
+			"test-block",
+			gomock.Any(),
+			gomock.Any(),
+			false,
+			gomock.Any(),
+		).Return(nil)
+
+		handlers.UpdateFunc(oldNode, newNode)
+
+		storedHash, _ := ni.processedNodes.Load("node-air")
+		assert.Equal(t, newHash, storedHash)
 	})
 
 	t.Run("Update: Relevant Change (Happy Path)", func(t *testing.T) {
@@ -267,7 +342,7 @@ func TestNodeInformer_Handlers(t *testing.T) {
 		ni.processedNodes.Store("node-1", oldHash)
 
 		// Gomock expectation
-		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "test-reservation", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
+		f.mockRC.EXPECT().UpdateNodeInfo("mig-url-123", "node-1", "", "test-reservation", "", "", "test-block", gomock.Any(), gomock.Any(), false, gomock.Any()).Return(nil)
 
 		handlers.UpdateFunc(oldNode, newNode)
 

@@ -23,17 +23,35 @@ import (
 	"os"
 	"time"
 
-	"slice-controller/internal/metrics"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	alphacompute "google.golang.org/api/compute/v0.alpha"
 	betacompute "google.golang.org/api/compute/v0.beta"
 	v1compute "google.golang.org/api/compute/v1"
+	previewcompute "google.golang.org/api/compute/v1.preview"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	gcfg "gopkg.in/gcfg.v1"
 	"k8s.io/cloud-provider-gcp/providers/gce"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"slice-controller/internal/metrics"
+)
+
+const (
+	AIRReactivationModeManual = "MANUAL"
+
+	AIRUsageStateFree        = "FREE"
+	AIRUsageStateInUse       = "IN_USE"
+	AIRUsageStateUnspecified = "USAGE_STATE_UNSPECIFIED"
+
+	AIRInfrastructureHealthHealthy     = "HEALTHY"
+	AIRInfrastructureHealthDegraded    = "DEGRADED"
+	AIRInfrastructureHealthUnhealthy   = "UNHEALTHY"
+	AIRInfrastructureHealthUnspecified = "INFRASTRUCTURE_HEALTH_UNSPECIFIED"
+
+	AIRInstanceStateRunning     = "RUNNING"
+	AIRInstanceStateNotReady    = "NOT_READY"
+	AIRInstanceStateUnspecified = "INSTANCE_STATE_UNSPECIFIED"
 )
 
 // ComputeCall is an interface for mocking GCE v1 API calls in tests.
@@ -48,9 +66,10 @@ type ComputeCallAlpha interface {
 
 // ComputeService is a wrapper around the GCE API clients.
 type ComputeService struct {
-	V1Service    *v1compute.Service
-	AlphaService *alphacompute.Service
-	BetaService  *betacompute.Service
+	V1Service      *v1compute.Service
+	AlphaService   *alphacompute.Service
+	BetaService    *betacompute.Service
+	PreviewService *previewcompute.Service
 }
 
 // ComputeServiceInterface defines the interface for ComputeService.
@@ -84,6 +103,26 @@ type ComputeServiceInterface interface {
 		projectID, zone, igmName string, req *betacompute.InstanceGroupManagersConfigureAcceleratorTopologiesRequest,
 		requestId string,
 	) (*betacompute.Operation, error)
+	InsertAcceleratorInterconnect(
+		ctx context.Context,
+		projectID, zone string,
+		req *previewcompute.AcceleratorInterconnectsInsertRequest,
+		requestID string,
+	) (*previewcompute.Operation, error)
+	DeleteAcceleratorInterconnect(
+		ctx context.Context,
+		projectID, zone, interconnectName, requestID string,
+	) (*previewcompute.Operation, error)
+	GetAcceleratorInterconnect(
+		ctx context.Context,
+		projectID, zone, interconnectName string,
+	) (*previewcompute.AcceleratorInterconnect, error)
+	QueryFormability(
+		ctx context.Context,
+		projectID, zone string,
+		req *previewcompute.QueryFormabilityRequest,
+		pageToken string,
+	) (*previewcompute.QueryFormabilityResponse, error)
 }
 
 // InitComputeService initializes the compute service.
@@ -115,10 +154,17 @@ func InitComputeService(configPath string, mockGceEndpoint string) (*ComputeServ
 			setupLog.Error(err, "failed to create beta compute service with mock GCE endpoint")
 			return nil, err
 		}
+		previewCompute, err := previewcompute.NewService(
+			ctx, option.WithEndpoint(mockGceEndpoint), option.WithoutAuthentication())
+		if err != nil {
+			setupLog.Error(err, "failed to create preview compute service with mock GCE endpoint")
+			return nil, err
+		}
 		return &ComputeService{
-			V1Service:    v1Compute,
-			AlphaService: alphaCompute,
-			BetaService:  betaCompute,
+			V1Service:      v1Compute,
+			AlphaService:   alphaCompute,
+			BetaService:    betaCompute,
+			PreviewService: previewCompute,
 		}, nil
 	}
 
@@ -136,7 +182,16 @@ func InitComputeService(configPath string, mockGceEndpoint string) (*ComputeServ
 		if err != nil {
 			return &ComputeService{}, err
 		}
-		return &ComputeService{V1Service: v1Compute, AlphaService: alphaCompute, BetaService: betaCompute}, nil
+		previewCompute, err := previewcompute.NewService(context.Background())
+		if err != nil {
+			return &ComputeService{}, err
+		}
+		return &ComputeService{
+			V1Service:      v1Compute,
+			AlphaService:   alphaCompute,
+			BetaService:    betaCompute,
+			PreviewService: previewCompute,
+		}, nil
 	}
 
 	setupLog.Info(fmt.Sprintf("ConfigPath: %v", configPath))
@@ -196,8 +251,17 @@ func InitComputeService(configPath string, mockGceEndpoint string) (*ComputeServ
 	if err != nil {
 		return nil, err
 	}
+	previewCompute, err := previewcompute.NewService(context.Background(), option.WithHTTPClient(client))
+	if err != nil {
+		return nil, err
+	}
 
-	return &ComputeService{V1Service: v1Compute, AlphaService: alphaCompute, BetaService: betaCompute}, nil
+	return &ComputeService{
+		V1Service:      v1Compute,
+		AlphaService:   alphaCompute,
+		BetaService:    betaCompute,
+		PreviewService: previewCompute,
+	}, nil
 }
 
 // GetOperation retrieves the status of a GCE region operation.
@@ -322,4 +386,64 @@ func (s *ComputeService) ConfigureAcceleratorTopology(
 		call.RequestId(requestId)
 	}
 	return call.Context(ctx).Do()
+}
+
+// InsertAcceleratorInterconnect creates a zonal AcceleratorInterconnect resource.
+func (s *ComputeService) InsertAcceleratorInterconnect(
+	ctx context.Context,
+	projectID, zone string,
+	req *previewcompute.AcceleratorInterconnectsInsertRequest,
+	requestID string,
+) (*previewcompute.Operation, error) {
+	startTime := time.Now()
+	call := s.PreviewService.AcceleratorInterconnects.Insert(projectID, zone, req).Context(ctx)
+	if requestID != "" {
+		call = call.RequestId(requestID)
+	}
+	op, err := call.Do()
+	metrics.RecordGceApiCall("air_insert", startTime, err)
+	return op, err
+}
+
+// DeleteAcceleratorInterconnect deletes a zonal AcceleratorInterconnect resource.
+func (s *ComputeService) DeleteAcceleratorInterconnect(
+	ctx context.Context,
+	projectID, zone, interconnectName, requestID string,
+) (*previewcompute.Operation, error) {
+	startTime := time.Now()
+	call := s.PreviewService.AcceleratorInterconnects.Delete(projectID, zone, interconnectName).Context(ctx)
+	if requestID != "" {
+		call = call.RequestId(requestID)
+	}
+	op, err := call.Do()
+	metrics.RecordGceApiCall("air_delete", startTime, err)
+	return op, err
+}
+
+// GetAcceleratorInterconnect retrieves a zonal AcceleratorInterconnect resource.
+func (s *ComputeService) GetAcceleratorInterconnect(
+	ctx context.Context,
+	projectID, zone, interconnectName string,
+) (*previewcompute.AcceleratorInterconnect, error) {
+	startTime := time.Now()
+	resp, err := s.PreviewService.AcceleratorInterconnects.Get(projectID, zone, interconnectName).Context(ctx).Do()
+	metrics.RecordGceApiCall("air_get", startTime, err)
+	return resp, err
+}
+
+// QueryFormability queries partition formability and health across reservation subblocks.
+func (s *ComputeService) QueryFormability(
+	ctx context.Context,
+	projectID, zone string,
+	req *previewcompute.QueryFormabilityRequest,
+	pageToken string,
+) (*previewcompute.QueryFormabilityResponse, error) {
+	startTime := time.Now()
+	call := s.PreviewService.AcceleratorInterconnects.QueryFormability(projectID, zone, req).Context(ctx)
+	if pageToken != "" {
+		call = call.PageToken(pageToken)
+	}
+	resp, err := call.Do()
+	metrics.RecordGceApiCall("air_query_formability", startTime, err)
+	return resp, err
 }
