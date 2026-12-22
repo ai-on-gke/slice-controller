@@ -16,7 +16,7 @@ This project follows [Google's Open Source Community Guidelines](https://opensou
 
 ### Prerequisites
 
-- **Go**: `v1.23.0+`
+- **Go**: `v1.26.0+`
 - **Docker**: `17.03+`
 - **kubectl**: `v1.11.3+`
 - **Kubernetes cluster**: `v1.26+` or local test cluster (e.g. [kind](https://kind.sigs.k8s.io/))
