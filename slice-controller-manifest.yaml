@@ -71,6 +71,7 @@ spec:
     - --enable-linked-runner={{.EnableLinkedRunners}}
     - --enable-slice-update=true
     - --support-subslice-update=true
+    - --use-accelerator-interconnect-resource=false
     env:
     - name: CLOUD_MONITORING_ENDPOINT
       value: "{{.MonitoringEndpoint}}"

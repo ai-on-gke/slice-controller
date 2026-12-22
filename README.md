@@ -36,7 +36,8 @@ stateDiagram-v2
 
     FAILED --> DEACTIVATING : deletionTimeStamp
 
-    DEACTIVATING --> INCOMPLETE : At least one MIG is detached
+    DEACTIVATING --> INCOMPLETE : At least one MIG is detached (Multi-MIG)
+    DEACTIVATING --> [*] : Interconnect deleted (AIR)
 
     INCOMPLETE --> [*]
 ```
@@ -52,13 +53,21 @@ A **Cube** is the base unit of provisioning in Dynamic Slicing. Each node pool m
 ### Super-slices vs. Sub-slices
 Dynamic Slicing supports two distinct slice scales depending on workload requirements:
 
-- **Super-slices (Multi-Cube / Multi-MIG)**: Large slices that span multiple 16-node cubes/partitions. The controller dynamically stitches these cubes together across the Optical Circuit Switching (OCS) network via GCE Multi-MIG (MMIG) resources.
-- **Sub-slices (Intra-Node-Pool / Single-Cube)**: Smaller slices that fit within a single 16-node cube or partition. The controller configures accelerator topologies directly on the target node pool MIG without requiring Multi-MIG provisioning.
+- **Super-slices (Multi-Cube)**: Large slices that span multiple 16-node cubes/partitions stitched across the Optical Circuit Switching (OCS) network.
+- **Sub-slices (Intra-Node-Pool / Single-Cube)**: Smaller slices that fit within a single 16-node cube or partition.
 
 #### Supported Sub-slice Topologies
 | Accelerator Type | Supported Sub-slice Topologies | Full Partition Topology |
 | :--- | :--- | :--- |
 | **tpu7x** (Ironwood) | `2x2x1`, `2x2x2`, `2x2x4`, `2x4x4` | `4x4x4` |
+
+### Provisioning Backends
+The Slice Controller supports two Google Compute Engine (GCE) provisioning backends for forming, monitoring, and tearing down TPU slices:
+
+- **Legacy GCE Multi-MIG / Topology API (`dynamic-slicing`, default)**: Provisions super-slices using regional GCE `ResourcePolicy` and `MultiMig` (MMIG) resources with MIG attach/detach operations, and provisions sub-slices directly on the target node pool MIG using `configureAcceleratorTopologies` / `getAvailableAcceleratorTopologies`.
+- **Compute Engine AcceleratorInterconnect Resource (`accelerator-interconnect-resource`, AIR)**: Opt-in via `--use-accelerator-interconnect-resource=true`. Uses the Compute Engine [`acceleratorInterconnects`](https://docs.cloud.google.com/compute/docs/reference/rest/2026-10-01-preview/acceleratorInterconnects) (`2026-10-01-preview`) API to manage both super-slices and sub-slices uniformly through a single zonal `AcceleratorInterconnect` resource, and queries partition formability and health via `acceleratorInterconnects:queryFormability`.
+
+When a `Slice` is initialized with AIR enabled for its accelerator type (`--supported-air-accelerators`), the controller stamps `accelerator.gke.io/provisioning-backend: accelerator-interconnect-resource` along with `accelerator.gke.io/interconnect-name` and `accelerator.gke.io/interconnect-zone` before creation. The validating webhook enforces that these annotations are immutable and writable only by the controller identity (`--controller-username`). Legacy Multi-MIG slices and AIR slices cannot share the same MIG simultaneously, while a cluster can run different MIGs on different backends or transition safely without affecting existing slices.
 
 ### Incremental Provisioning
 Dynamic Slicing requires Incremental Provisioning. Unlike the traditional "all-or-nothing" model, if some nodes in a cube are unhealthy, the remaining healthy nodes are still provisioned. The system reconciles the state automatically as faulty hosts recover.
@@ -91,8 +100,7 @@ type SliceSpec struct {
 
         // PartitionIds denotes the set of partitions to use to form a slice.
         // For slices that span multiple partitions, it will be a list of 4x4x4 IDs.
-        // +kubebuilder:validation:Immutable
-        // +kubebuilder:validation:MinItems=1
+        // For sub-partition topology, it will be a single entry corresponding to the ID of the partition.
         PartitionIds []string `json:"partitionIds"`
 }
 
@@ -101,6 +109,9 @@ type SliceStatus struct {
         // Conditions store the status conditions of the Slice
         // +operator-sdk:csv:customresourcedefinitions:type=status
         Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+        // ObservedGeneration is the most recent generation observed by the controller.
+        ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 ```
 
@@ -117,7 +128,7 @@ The status of a slice is tracked via conditions in the `Slice` Custom Resource (
 | **ACTIVE_DEGRADED** | The slice is formed but includes degraded cubes (supported via ICI resilience). |
 | **DEACTIVATING** | The slice is in the process of being dismantled. |
 | **FAILED** | The slice is no longer ready to execute workloads (due to formation failure or critical hardware/software failure). |
-| **INCOMPLETE** | Terminal state during deformation. |
+| **INCOMPLETE** | Terminal state during deformation (Multi-MIG backend). |
 
 ## Usage
 
@@ -154,10 +165,10 @@ spec:
 ```
 
 ### Dynamic Slice and Sub-slice Updates
-When `--enable-slice-update` or `--support-subslice-update` is enabled, the Slice Controller allows updating the `spec.partitionIds` of an existing `Slice` custom resource. This supports dynamic scaling and partition reconfiguration:
-- **`0 -> N`**: Initialize or form a slice from an empty spec.
-- **`N -> 0`**: Deform the slice while preserving the `Slice` custom resource.
-- **`N -> M`**: Transition and reassign slice partitions dynamically.
+When `--enable-slice-update` is enabled, the Slice Controller allows updating `spec.partitionIds` on an existing `Slice` custom resource:
+- **`0 -> N`**: Initialize or reactivate a slice from an empty `partitionIds` list (supported on both the legacy Multi-MIG backend and the AIR backend, including AIR sub-slices).
+- **`N -> 0`**: Deform/hibernate the slice while preserving the `Slice` custom resource (supported on both the legacy Multi-MIG backend and the AIR backend, including AIR sub-slices).
+- **`N -> M`**: Reassign partitions in place (supported only for legacy GCE sub-slices when `--support-subslice-update` is also enabled; not supported on super-slices or AIR slices).
 
 ### Auto-Retry on Failure
 To enable the slice controller to automatically retry during slice formation, add the `slice.gke.io/retry-on-failure: "true"` annotation to the metadata. The default minimum retry delay is 5 seconds, and the maximum retry delay is 1 minute with standard exponential backoff.
@@ -197,14 +208,18 @@ The Slice Controller exposes public metrics to monitor slice and partition state
 | `kubernetes.io/accelerator/slice/deformation_durations` | Distribution of durations taken to tear down a TPU slice. |
 
 ## Formation/deformation flow
-### Formation
+
+### Legacy Multi-MIG Backend
+For super-slices (legacy sub-slices bypass Workload Policy / MMIG and call `configureAcceleratorTopologies` directly on the target node pool MIG):
+
+#### Formation
 - [Main reconciler] Create workload policy, wait for OP to be completed
 - [Main reconciler] Create MMIG, wait for OP to be completed
 - [Main reconciler] Attach MIGs to MMIG, wait for OP to be completed
 - [Health monitoring] Find the MMIG to be in ACTIVE state, update the slice condition
-- [Maint reconciler] Find the condition update, label the nodes
+- [Main reconciler] Find the condition update, label the nodes
 
-### Deformation
+#### Deformation
 - [Main reconciler] Unlabel the nodes
 - [Main reconciler] Trigger a MMIG deformation by detaching a single MIG, persist the OP
 - [Health monitoring] Find the MMIG to be in INCOMPLETE state, update the slice condition
@@ -212,6 +227,21 @@ The Slice Controller exposes public metrics to monitor slice and partition state
 - [Main reconciler] Detach all MIGs from MMIG, wait for OPs to be completed
 - [Main reconciler] Delete MMIG, wait for op to be completed
 - [Main reconciler] Delete workload policy, wait for op to be completed
+
+### AcceleratorInterconnect (AIR) Backend
+Uses the Compute Engine [`acceleratorInterconnects`](https://docs.cloud.google.com/compute/docs/reference/rest/2026-10-01-preview/acceleratorInterconnects) (`2026-10-01-preview`) API uniformly for both super-slices and sub-slices:
+
+#### Formation
+- [Main reconciler] Stamp `accelerator.gke.io/provisioning-backend`, `accelerator.gke.io/interconnect-name`, and `accelerator.gke.io/interconnect-zone` on the `Slice` CR and transition the condition to `ACTIVATING`
+- [Main reconciler] Call `acceleratorInterconnects.insert` (passing the `Slice` UID in `description` for ownership verification and target partitions in `params.capacityPool.partitionIds`), and wait for the zonal operation to complete
+- [Main reconciler] Fetch real-time state via `acceleratorInterconnects.get`, record the slice in the relational cache, update the `Slice` condition, and label the nodes once `ACTIVE` or `ACTIVE_DEGRADED`
+- [Health monitoring] Poll `acceleratorInterconnects.get` for slice health (`ACTIVE`, `ACTIVE_DEGRADED`, `FAILED`) and `acceleratorInterconnects:queryFormability` for partition formability and health
+
+#### Deformation / Deletion
+- [Main reconciler] Unlabel the nodes immediately
+- [Main reconciler] Fetch real-time state via `acceleratorInterconnects.get` and verify interconnect ownership (`description` matches the `Slice` UID)
+- [Main reconciler] If the interconnect exists and is not already `DEACTIVATING`, call idempotent `acceleratorInterconnects.delete` and set the `Slice` condition to `DEACTIVATING`
+- [Main reconciler] Poll with backoff until `acceleratorInterconnects.get` returns `404 Not Found` (confirming optical teardown is complete), then evict cache state and remove the finalizer (or clear interconnect annotations and return to `SliceNotCreated` for `N -> 0` scale-down)
 
 ## Configuration
 
@@ -236,17 +266,25 @@ The Slice Controller can be configured via command-line flags passed to the bina
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `--enable-subslicing` | `true` | Enables sub-slicing support on the slice controller. |
-| `--enable-slice-update` | `false` | Enables dynamic update logic for super-slices (`0->N`, `N->0`, `N->M`). |
-| `--support-subslice-update` | `false` | Enables dynamic update logic for sub-slices (`0->N`, `N->0`, `N->M`). |
+| `--enable-slice-update` | `false` | Enables dynamic update logic (`0->N`, `N->0`) for super-slices and AIR slices. |
+| `--support-subslice-update` | `false` | Enables dynamic update logic (`0->N`, `N->0`, `N->M`) for legacy GCE sub-slices. |
 | `--enable-linked-runner` | `true` | Enables Linked Runner logic in the slice controller. |
-| `--health-monitor-enabled` | `true` | Enables the health monitor to monitor health of MIGs and MMIGs. |
+| `--health-monitor-enabled` | `true` | Enables the health monitor to monitor health of MIGs, MMIGs, and AcceleratorInterconnects. |
 | `--health-reconciler-enabled` | `true` | Enables the health reconciler to reconcile health status. |
 | `--enable-dashboard` | `false` | Enables the dashboard UI for visualizing topologies. |
+
+### Provisioning Backend (AIR) Settings
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--use-accelerator-interconnect-resource` | `false` | Enables the Compute Engine [`AcceleratorInterconnect`](https://docs.cloud.google.com/compute/docs/reference/rest/2026-10-01-preview/acceleratorInterconnects) (AIR) backend for supported TPU accelerator types. |
+| `--supported-air-accelerators` | `tpu7x` | Comma-separated list of TPU accelerator types managed via AIR. |
+| `--air-reactivation-mode` | `MANUAL` | `ReactivationMode` set on newly created `AcceleratorInterconnect` resources. |
+| `--controller-username` | `system:slice-controller` | Kubernetes user the controller authenticates as; only this user may write the `provisioning-backend` and AIR identity annotations. |
 
 ## Getting Started
 
 ### Prerequisites
-- go version v1.23.0+
+- go version v1.26.0+
 - docker version 17.03+.
 - kubectl version v1.11.3+.
 - Access to a Kubernetes v1.11.3+ cluster.
